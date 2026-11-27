@@ -1,0 +1,292 @@
+{
+  "user_sync_99": {
+    "uid": "user_sync_99",
+    "username": "user_sync_99",
+    "balance": "1527.00",
+    "updatedAt": "2026-10-03T04:06:52.797Z",
+    "totalDeposited": 750,
+    "approvedDepositsCount": 1
+  },
+  "Syncer": {
+    "uid": "Syncer",
+    "username": "Syncer",
+    "balance": "1527.00",
+    "updatedAt": "2026-10-03T04:06:52.797Z",
+    "totalDeposited": 750,
+    "approvedDepositsCount": 1
+  },
+  "syncer": {
+    "uid": "Syncer",
+    "username": "Syncer",
+    "balance": "1527.00",
+    "updatedAt": "2026-10-03T04:06:52.797Z",
+    "totalDeposited": 750,
+    "approvedDepositsCount": 1
+  },
+  "user_flow_test_123": {
+    "uid": "user_flow_test_123",
+    "username": "user_flow_test_123",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:07:24.822Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "ProGamer123": {
+    "uid": "ProGamer123",
+    "username": "ProGamer123",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:07:24.822Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "progamer123": {
+    "uid": "ProGamer123",
+    "username": "ProGamer123",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:07:24.822Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "user_pending_123": {
+    "uid": "user_pending_123",
+    "username": "user_pending_123",
+    "balance": "2777.00",
+    "updatedAt": "2026-10-03T04:07:59.074Z",
+    "totalDeposited": 2000,
+    "approvedDepositsCount": 1
+  },
+  "GamerRahim": {
+    "uid": "GamerRahim",
+    "username": "GamerRahim",
+    "balance": "2777.00",
+    "updatedAt": "2026-10-03T04:07:59.075Z",
+    "totalDeposited": 2000,
+    "approvedDepositsCount": 1
+  },
+  "gamerrahim": {
+    "uid": "GamerRahim",
+    "username": "GamerRahim",
+    "balance": "2777.00",
+    "updatedAt": "2026-10-03T04:07:59.075Z",
+    "totalDeposited": 2000,
+    "approvedDepositsCount": 1
+  },
+  "test_user_777": {
+    "uid": "test_user_777",
+    "username": "test_user_777",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:08:29.399Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "TestGamer": {
+    "uid": "TestGamer",
+    "username": "TestGamer",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:08:29.400Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "testgamer": {
+    "uid": "TestGamer",
+    "username": "TestGamer",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:08:29.400Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "GrZ6724Y4fgsM7iEi1bgECyykGb2": {
+    "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
+    "username": "Suya120",
+    "balance": "82231.50",
+    "updatedAt": "2026-11-27T00:54:45.899Z",
+    "totalDeposited": 700,
+    "approvedDepositsCount": 4,
+    "userBalance": "6188.00",
+    "mainBalance": "6188.00",
+    "id": "GrZ6724Y4fgsM7iEi1bgECyykGb2"
+  },
+  "grz6724y4fgsm7iei1bgecyykgb2": {
+    "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
+    "username": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
+    "balance": "7698.00",
+    "updatedAt": "2026-11-14T07:33:14.599Z",
+    "totalDeposited": 700,
+    "approvedDepositsCount": 4,
+    "userBalance": "6188.00",
+    "mainBalance": "6188.00"
+  },
+  "Suya120": {
+    "uid": "Suya120",
+    "username": "Suya120",
+    "balance": "6188.00",
+    "updatedAt": "2026-11-10T09:59:49.936Z",
+    "totalDeposited": 600,
+    "approvedDepositsCount": 3,
+    "userBalance": "6188.00",
+    "mainBalance": "6188.00"
+  },
+  "suya120": {
+    "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
+    "username": "Suya120",
+    "balance": "82231.50",
+    "updatedAt": "2026-11-27T00:54:45.899Z",
+    "totalDeposited": 700,
+    "approvedDepositsCount": 4,
+    "userBalance": "6188.00",
+    "mainBalance": "6188.00",
+    "id": "GrZ6724Y4fgsM7iEi1bgECyykGb2"
+  },
+  "CxnBwacerMhELVaOS53jGeOz2Mm2": {
+    "uid": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "id": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "username": "suya12",
+    "balance": "2277.00",
+    "totalDeposited": 1500,
+    "approvedDepositsCount": 4,
+    "updatedAt": "2026-10-03T13:04:46.058Z"
+  },
+  "cxnbwacermhelvaos53jgeoz2mm2": {
+    "uid": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "username": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T04:21:04.266Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 1
+  },
+  "user123": {
+    "uid": "user123",
+    "username": "user123",
+    "balance": "1027.00",
+    "updatedAt": "2026-10-03T04:21:06.267Z",
+    "totalDeposited": 250,
+    "approvedDepositsCount": 1
+  },
+  "suya12": {
+    "uid": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "id": "CxnBwacerMhELVaOS53jGeOz2Mm2",
+    "username": "suya12",
+    "balance": "2277.00",
+    "totalDeposited": 1500,
+    "approvedDepositsCount": 4,
+    "updatedAt": "2026-10-03T13:04:46.058Z"
+  },
+  "TestUser": {
+    "uid": "TestUser",
+    "username": "TestUser",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T13:04:46.059Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 2
+  },
+  "testuser": {
+    "uid": "TestUser",
+    "username": "TestUser",
+    "balance": "1277.00",
+    "updatedAt": "2026-10-03T13:04:46.059Z",
+    "totalDeposited": 500,
+    "approvedDepositsCount": 2
+  },
+  "jl18ofDTiTcQmBs2oC3KneWGL9x1": {
+    "uid": "jl18ofDTiTcQmBs2oC3KneWGL9x1",
+    "username": "jl18ofDTiTcQmBs2oC3KneWGL9x1",
+    "balance": "1616.00",
+    "updatedAt": "2026-10-06T05:10:27.650Z",
+    "totalDeposited": 400,
+    "approvedDepositsCount": 2
+  },
+  "jl18ofdtitcqmbs2oc3knewgl9x1": {
+    "uid": "jl18ofDTiTcQmBs2oC3KneWGL9x1",
+    "username": "jl18ofDTiTcQmBs2oC3KneWGL9x1",
+    "balance": "1616.00",
+    "updatedAt": "2026-10-06T05:10:27.650Z",
+    "totalDeposited": 400,
+    "approvedDepositsCount": 2
+  },
+  "mdismail76": {
+    "uid": "mdismail76",
+    "username": "mdismail76",
+    "balance": "1616.00",
+    "updatedAt": "2026-10-06T05:10:27.650Z",
+    "totalDeposited": 200,
+    "approvedDepositsCount": 1
+  },
+  "test_verify_uid_999": {
+    "uid": "test_verify_uid_999",
+    "username": "test_verify_uid_999",
+    "balance": "977.00",
+    "updatedAt": "2026-10-06T05:24:07.478Z",
+    "totalDeposited": 400,
+    "approvedDepositsCount": 2
+  },
+  "90Hfd8RWWaZM7nu46Jn8kWZi85v1": {
+    "uid": "90Hfd8RWWaZM7nu46Jn8kWZi85v1",
+    "id": "90Hfd8RWWaZM7nu46Jn8kWZi85v1",
+    "username": "somun1",
+    "phone": "01741629175",
+    "balance": "24483.40",
+    "totalDeposited": 1300,
+    "approvedDepositsCount": 2,
+    "updatedAt": "2026-10-07T17:23:09.942Z",
+    "adminApproved": true,
+    "withdrawEnabled": true,
+    "name": "somun1",
+    "userBalance": "24483.40",
+    "mainBalance": "24483.40",
+    "deposit": 1300,
+    "totalDeposit": 1300,
+    "status": "active",
+    "isOnline": true,
+    "joinDate": "Jun 15, 2026, 06:15:31 AM",
+    "registrationDate": "Jun 15, 2026, 06:15:31 AM",
+    "lastIp": "42.0.7.70",
+    "deviceInfo": "Android Device"
+  },
+  "somun1": {
+    "uid": "90Hfd8RWWaZM7nu46Jn8kWZi85v1",
+    "id": "90Hfd8RWWaZM7nu46Jn8kWZi85v1",
+    "username": "somun1",
+    "phone": "01741629175",
+    "balance": "24483.40",
+    "totalDeposited": 1300,
+    "approvedDepositsCount": 2,
+    "updatedAt": "2026-10-07T17:23:09.942Z",
+    "adminApproved": true,
+    "withdrawEnabled": true,
+    "name": "somun1",
+    "userBalance": "24483.40",
+    "mainBalance": "24483.40",
+    "deposit": 1300,
+    "totalDeposit": 1300,
+    "status": "active",
+    "isOnline": true,
+    "joinDate": "Jun 15, 2026, 06:15:31 AM",
+    "registrationDate": "Jun 15, 2026, 06:15:31 AM",
+    "lastIp": "42.0.7.70",
+    "deviceInfo": "Android Device"
+  },
+  "test_user_auto_sim": {
+    "uid": "TEST_USER_AUTO_SIM",
+    "username": "TEST_USER_AUTO_SIM",
+    "balance": "1877.00",
+    "updatedAt": "2026-10-12T17:21:41.347Z",
+    "totalDeposited": 2200,
+    "approvedDepositsCount": 2
+  },
+  "usr_test_webhook": {
+    "uid": "usr_test_webhook",
+    "username": "usr_test_webhook",
+    "balance": "1277.00",
+    "updatedAt": "2026-11-06T08:51:17.354Z",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
+  },
+  "test_user_101": {
+    "uid": "test_user_101",
+    "username": "test_user_101",
+    "balance": "1277.00",
+    "updatedAt": "2026-11-10T08:44:58.364Z",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
+  }
+}

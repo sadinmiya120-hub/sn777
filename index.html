@@ -1,0 +1,3206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Main AI Studio Preview Configuration -->
+    <script type="text/javascript">
+      (function() {
+        function isFiltered(arg) {
+          if (!arg) return false;
+          var s = "";
+          try {
+            if (typeof arg === "string") s = arg;
+            else if (arg instanceof Error) s = (arg.message || "") + " " + (arg.stack || "");
+            else if (arg && arg.message) s = String(arg.message);
+            else if (arg && arg.toString && arg.toString !== Object.prototype.toString) s = arg.toString();
+            else s = JSON.stringify(arg);
+          } catch(e) { s = String(arg); }
+          return /tawk/i.test(s) ||
+            /logger/i.test(s) ||
+            /error report sent/i.test(s) ||
+            /socket on error/i.test(s) ||
+            /transport/i.test(s) ||
+            /Could not reach Cloud Firestore backend/i.test(s) ||
+            /Fetching auth token failed/i.test(s) ||
+            /auth\/network-request-failed/i.test(s) ||
+            /operate in offline mode/i.test(s) ||
+            /@firebase\/firestore/i.test(s) ||
+            /code=unavailable/i.test(s);
+        }
+
+        function shouldSuppress(args) {
+          try {
+            for (var i = 0; i < args.length; i++) {
+              if (isFiltered(args[i])) return true;
+            }
+          } catch(e) {}
+          return false;
+        }
+
+        var _err = console.error;
+        var _warn = console.warn;
+        var _log = console.log;
+        var _info = console.info;
+        var _debug = console.debug;
+
+        console.error = function() {
+          if (shouldSuppress(arguments)) return;
+          return _err.apply(console, arguments);
+        };
+        console.warn = function() {
+          if (shouldSuppress(arguments)) return;
+          return _warn.apply(console, arguments);
+        };
+        console.log = function() {
+          if (shouldSuppress(arguments)) return;
+          return _log.apply(console, arguments);
+        };
+        console.info = function() {
+          if (shouldSuppress(arguments)) return;
+          return _info.apply(console, arguments);
+        };
+        console.debug = function() {
+          if (shouldSuppress(arguments)) return;
+          return _debug.apply(console, arguments);
+        };
+
+        window.addEventListener("error", function(e) {
+          if (e && (isFiltered(e.message) || isFiltered(e.filename) || isFiltered(e.error))) {
+            if (e.preventDefault) e.preventDefault();
+            if (e.stopPropagation) e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+
+        window.addEventListener("unhandledrejection", function(e) {
+          if (e && (isFiltered(e.reason) || isFiltered(e.message))) {
+            if (e.preventDefault) e.preventDefault();
+            if (e.stopPropagation) e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+    <script type="text/javascript">
+      (function() {
+        var TARGET_SW_VER = "v=1795612000000";
+        var TARGET_CACHE_PREFIX = "sn777-v142";
+        try {
+          if ("caches" in window) {
+            caches.keys().then(function(keys) {
+              keys.forEach(function(k) {
+                if (k.indexOf(TARGET_CACHE_PREFIX) !== 0) caches.delete(k);
+              });
+            }).catch(function() {});
+          }
+          if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+            navigator.serviceWorker.getRegistrations().then(function(regs) {
+              regs.forEach(function(reg) {
+                var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || "";
+                if (scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1) {
+                  reg.unregister().catch(function() {});
+                }
+              });
+            }).catch(function() {});
+          }
+        } catch(e) {}
+        window.addEventListener("error", function(ev) {
+          try {
+            var msg = (ev && (ev.message || (ev.error && ev.error.message))) || "";
+            if (/SyntaxError|Unexpected token/i.test(msg)) {
+              var guardKey = "sn777_syntax_heal_v124";
+              if (!sessionStorage.getItem(guardKey)) {
+                sessionStorage.setItem(guardKey, "1");
+                var tasks = [];
+                if ("caches" in window) {
+                  tasks.push(caches.keys().then(function(ks) {
+                    return Promise.all(ks.map(function(k) { return caches.delete(k); }));
+                  }));
+                }
+                if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+                  tasks.push(navigator.serviceWorker.getRegistrations().then(function(rs) {
+                    return Promise.all(rs.map(function(r) { return r.unregister(); }));
+                  }));
+                }
+                Promise.all(tasks).finally(function() {
+                  var u = new URL(window.location.href);
+                  u.searchParams.set("_cb", String(Date.now()));
+                  window.location.replace(u.toString());
+                });
+              }
+            }
+          } catch(e) {}
+        }, true);
+      })();
+    </script>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="preconnect" href="https://blogger.googleusercontent.com" crossorigin />
+    <link rel="dns-prefetch" href="https://blogger.googleusercontent.com" />
+    <link rel="dns-prefetch" href="https://api.telegram.org" />
+    <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
+    <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
+    <link rel="preload" href="/assets/index-C0XgLZC6-v3.css" as="style" />
+    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1795612000000" />
+    <link rel="preload" as="image" href="/assets/banners/b1.webp" />
+    <link rel="preload" as="image" href="/assets/banners/b_1794687569963.webp" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
+    <title>Sn777.site - Premium Gaming Portal</title>
+    <meta name="description" content="Sn777.site অ্যাপে জয়েন করুন এবং ৭৭৭ টাকা বোনাস পান! রেজিস্ট্রেশন করে আজই খেলা শুরু করুন।" />
+    
+    <!-- PWA & Mobile Meta Tags -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#0a0e1a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Sn777.site" />
+    <link rel="apple-touch-icon" href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgb5oKSfVei2lIiOLewTPVVES1KI5VX0lLd5hyphenhyphenwXImIDb3lGmEHj2B-BAagrvZ00scvGmVQinhv1YvWxLNRpPkMSSw-XSgKU1lyTOSJMPWwEKuo5K7WeRaDsF0IdA2fqvjNPpy0J3BKi9L9yxY3OQfaZRS_OARVdHBnN0VGExMn77dxLwxPCPNn-gTqvp_H/s1290/Gallery_1783869640543.png" />
+    <link rel="icon" type="image/png" href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgb5oKSfVei2lIiOLewTPVVES1KI5VX0lLd5hyphenhyphenwXImIDb3lGmEHj2B-BAagrvZ00scvGmVQinhv1YvWxLNRpPkMSSw-XSgKU1lyTOSJMPWwEKuo5K7WeRaDsF0IdA2fqvjNPpy0J3BKi9L9yxY3OQfaZRS_OARVdHBnN0VGExMn77dxLwxPCPNn-gTqvp_H/s1290/Gallery_1783869640543.png" />
+
+    <style>
+      /* Smooth responsive base styles for all screen sizes (Mobile, Tablet, Laptop, Desktop) */
+      html, body {
+        width: 100%;
+        min-height: 100%;
+        min-height: 100dvh;
+        margin: 0;
+        padding: 0;
+        background-color: #0b0f19;
+        -webkit-text-size-adjust: 100%;
+        overflow-x: hidden;
+      }
+      /* 100% Adaptive & Responsive Screen Layout for Mobile, Tablet, Laptop & Desktop */
+      #root {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        padding-left: clamp(2px, 1.2vw, 16px) !important;
+        padding-right: clamp(2px, 1.2vw, 16px) !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        box-sizing: border-box;
+      }
+
+      /* Fluid container width expansion across all devices */
+      .max-w-7xl, .max-w-6xl, .max-w-5xl, .max-w-4xl, .max-w-3xl, .max-w-2xl, .max-w-xl, .container,
+      main, header, footer, nav, section, .w-full {
+        max-width: 100% !important;
+        width: 100% !important;
+      }
+      
+      /* Balanced inner side paddings for seamless edge-to-edge content */
+      .px-4, .px-6, .px-8, .px-10, .px-12, .px-16 {
+        padding-left: clamp(4px, 1.5vw, 12px) !important;
+        padding-right: clamp(4px, 1.5vw, 12px) !important;
+      }
+      .mx-auto {
+        margin-left: auto !important;
+        margin-right: auto !important;
+        width: 100% !important;
+      }
+
+      /* Prominent, large and crystal clear banner carousel adapting to any screen */
+      .aspect-\[16\/9\], .aspect-\[16\/10\], .aspect-\[21\/9\] {
+        aspect-ratio: 16 / 7.5 !important;
+        min-height: 160px !important;
+        max-height: clamp(180px, 28vw, 420px) !important;
+        width: 100% !important;
+      }
+      @media (min-width: 640px) {
+        .aspect-\[16\/9\], .aspect-\[16\/10\], .aspect-\[21\/9\] {
+          aspect-ratio: 16 / 7 !important;
+          min-height: 220px !important;
+        }
+      }
+      @media (min-width: 1024px) {
+        .aspect-\[16\/9\], .aspect-\[16\/10\], .aspect-\[21\/9\] {
+          aspect-ratio: 16 / 6.5 !important;
+          min-height: 280px !important;
+        }
+      }
+      
+      /* Ensure banner images fit crisply and fill the full banner frame */
+      .aspect-\[16\/9\] img, .aspect-\[16\/10\] img, .aspect-\[21\/9\] img {
+        object-fit: cover !important;
+        width: 100% !important;
+        height: 100% !important;
+        border-radius: 10px;
+      }
+      .py-6, .py-5, .py-4, .py-3 {
+        padding-top: 0.2rem !important;
+        padding-bottom: 0.2rem !important;
+      }
+      .my-6, .my-5, .my-4, .my-3 {
+        margin-top: 0.2rem !important;
+        margin-bottom: 0.2rem !important;
+      }
+      .pt-6, .pt-5, .pt-4 {
+        padding-top: 0.25rem !important;
+      }
+      .pb-6, .pb-5, .pb-4 {
+        padding-bottom: 0.25rem !important;
+      }
+      .gap-6, .gap-5, .gap-4, .gap-3 {
+        gap: 0.25rem !important;
+      }
+      .space-y-4 > * + *, .space-y-3 > * + * {
+        margin-top: 0.25rem !important;
+      }
+      .space-y-6 > * + * {
+        margin-top: 0.35rem !important;
+      }
+
+      /* Custom scrollbar */
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      * {
+        -webkit-tap-highlight-color: transparent;
+      }
+      .aspect-square, .aspect-\[4\/3\] {
+        contain: layout style;
+      }
+      img {
+        decoding: async;
+      }
+    </style>
+      <script type="text/javascript">
+        (function() {
+          try {
+            ['sn777_username', 'sn777_user_name'].forEach(function(k) {
+              var v = localStorage.getItem(k);
+              if (v === "ব্যবহারকারী" || v === "সম্পূর্ণ নাম" || v === "User" || v === "suya120") {
+                localStorage.removeItem(k);
+              }
+            });
+            var rawProf = localStorage.getItem("sn777_cached_profile_full");
+            if (rawProf) {
+              try {
+                var p = JSON.parse(rawProf);
+                if (p.username === "ব্যবহারকারী" || p.name === "সম্পূর্ণ নাম" || p.username === "suya120") {
+                  localStorage.removeItem("sn777_cached_profile_full");
+                }
+              } catch(e) {}
+            }
+          } catch(e) {}
+        })();
+      </script>
+      <script type="text/javascript">
+        window.firebaseConfig = {
+          apiKey: "AIzaSyAnjT1kOKf0WioVow4gQv63KUjIycn2FWI",
+          authDomain: "xbet-mobcash.firebaseapp.com",
+          databaseURL: "https://xbet-mobcash-default-rtdb.firebaseio.com",
+          projectId: "xbet-mobcash",
+          storageBucket: "xbet-mobcash.firebasestorage.app",
+          messagingSenderId: "777668182207",
+          appId: "1:777668182207:web:c61039ace249deebae460a",
+          firestoreDatabaseId: "(default)"
+        };
+      </script>
+      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1795612000000"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C0XgLZC6-v3.css">
+  <style id="sn777-payment-styles">
+/* MODERN FINTECH DEPOSIT CASHIER & METHOD SELECTOR STYLES */
+.sn-pay-page-wrapper { background: #eef2f6 !important; min-height: 100vh !important; height: auto !important; width: 100% !important; display: flex !important; justify-content: center !important; padding: 14px 12px 84px 12px !important; box-sizing: border-box !important; }
+.sn-pay-card { width: 100% !important; max-width: 430px !important; background-color: #ffffff !important; min-height: auto !important; height: max-content !important; padding-bottom: 10px !important; display: flex !important; flex-direction: column !important; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important; border: 1px solid #e2e8f0 !important; border-radius: 22px !important; overflow: hidden !important; box-shadow: 0 20px 45px -16px rgba(15, 23, 42, 0.14) !important; }
+
+.sn-pay-topbar { background: linear-gradient(135deg, #005b41 0%, #007a57 100%) !important; color: #ffffff !important; padding: 14px 16px !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important; }
+.sn-pay-topbar-row { display: flex !important; justify-content: space-between !important; align-items: center !important; gap: 10px !important; }
+.sn-pay-amount-title { font-size: 22px !important; font-weight: 800 !important; color: #ffffff !important; line-height: 1.15 !important; letter-spacing: -0.02em !important; font-variant-numeric: tabular-nums !important; }
+.sn-pay-amount-desc { font-size: 12px !important; font-weight: 500 !important; color: #ecfdf5 !important; opacity: 0.94 !important; margin-top: 2px !important; }
+.sn-pay-topbar-right { display: flex !important; flex-direction: column !important; align-items: flex-end !important; gap: 5px !important; }
+.sn-pay-service-btn { background-color: rgba(0, 48, 34, 0.55) !important; color: #ffffff !important; font-size: 10px !important; font-weight: 800 !important; padding: 4px 10px !important; border-radius: 8px !important; border: 1px solid rgba(255,255,255,0.18) !important; text-transform: uppercase !important; letter-spacing: 0.5px !important; cursor: pointer !important; }
+.sn-pay-lang-container { display: flex !important; align-items: center !important; gap: 4px !important; }
+.sn-pay-lang-badge { background-color: rgba(255,255,255,0.95) !important; color: #005b41 !important; font-size: 10px !important; font-weight: 800 !important; padding: 2px 7px !important; border-radius: 6px !important; line-height: 1.3 !important; user-select: none !important; }
+
+.sn-pay-pink-alert-wrap { padding: 12px 16px 8px 16px !important; }
+.sn-pay-pink-alert { background-color: #fff1f2 !important; border: 1px solid #fecdd3 !important; border-radius: 12px !important; padding: 9px 12px !important; text-align: center !important; color: #be123c !important; font-weight: 700 !important; font-size: 12px !important; line-height: 1.45 !important; }
+
+.sn-pay-brand-banner { width: 100% !important; display: flex !important; align-items: center !important; justify-content: space-between !important; padding: 10px 16px !important; color: #ffffff !important; }
+.sn-pay-banner-bkash { background: linear-gradient(135deg, #c2185b 0%, #941f6e 100%) !important; }
+.sn-pay-banner-nagad { background: linear-gradient(135deg, #eb1c24 0%, #c8141b 100%) !important; }
+.sn-pay-banner-rocket { background: linear-gradient(135deg, #8c1569 0%, #6d0f51 100%) !important; }
+.sn-pay-banner-left { display: flex !important; align-items: center !important; gap: 12px !important; }
+.sn-pay-brand-logo-box { width: 42px !important; height: 42px !important; background-color: #ffffff !important; border-radius: 12px !important; display: flex !important; align-items: center !important; justify-content: center !important; padding: 5px !important; flex-shrink: 0 !important; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important; overflow: hidden !important; }
+.sn-pay-brand-logo-img { max-width: 100% !important; max-height: 100% !important; object-fit: contain !important; }
+.sn-pay-brand-title { font-weight: 800 !important; font-size: 16.5px !important; color: #ffffff !important; letter-spacing: 0.2px !important; }
+.sn-pay-close-btn { background: rgba(255, 255, 255, 0.16) !important; border: none !important; color: #ffffff !important; cursor: pointer !important; width: 34px !important; height: 34px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; transition: background 150ms ease !important; }
+.sn-pay-close-btn:hover { background: rgba(255, 255, 255, 0.26) !important; }
+
+.sn-pay-instructions-wrap { padding: 12px 16px 6px 16px !important; }
+.sn-pay-instructions-p { font-size: 12.5px !important; color: #334155 !important; line-height: 1.5 !important; margin: 0 !important; font-weight: 500 !important; }
+.sn-pay-instructions-strong { font-weight: 800 !important; color: #0f172a !important; }
+
+.sn-pay-wallet-row { padding: 6px 16px 6px 16px !important; display: flex !important; align-items: center !important; gap: 5px !important; flex-wrap: wrap !important; }
+.sn-pay-wallet-label { font-weight: 800 !important; color: #0f172a !important; font-size: 13px !important; }
+.sn-pay-wallet-sub { font-size: 11.5px !important; color: #64748b !important; font-weight: 600 !important; }
+.sn-pay-required-star { color: #e11d48 !important; font-weight: 800 !important; font-size: 13px !important; }
+
+.sn-pay-sendmoney-wrap { padding: 0 16px 10px 16px !important; }
+.sn-pay-sendmoney-card { background-color: #fff1f2 !important; border: 1px solid #fecdd3 !important; border-radius: 12px !important; padding: 9px 12px !important; color: #9f1239 !important; font-weight: 700 !important; font-size: 12px !important; line-height: 1.4 !important; }
+
+.sn-pay-number-wrap { padding: 0 16px 12px 16px !important; }
+.sn-pay-number-box { background-color: #f8fafc !important; border: 1.5px solid #cbd5e1 !important; border-radius: 14px !important; padding: 10px 12px 10px 14px !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 10px !important; box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04) !important; }
+.sn-pay-number-text { font-size: 18px !important; font-weight: 800 !important; color: #0f172a !important; letter-spacing: 0.6px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; user-select: all !important; }
+.sn-pay-copy-btn { display: inline-flex !important; align-items: center !important; gap: 5px !important; background-color: #065f46 !important; color: #ffffff !important; min-height: 38px !important; padding: 6px 12px !important; border-radius: 10px !important; font-weight: 700 !important; font-size: 12.5px !important; border: none !important; cursor: pointer !important; flex-shrink: 0 !important; box-shadow: 0 2px 6px rgba(6, 95, 70, 0.24) !important; transition: transform 150ms ease, background-color 150ms ease !important; }
+.sn-pay-copy-btn:active { transform: scale(0.97) !important; }
+
+.sn-pay-trx-label-row { padding: 4px 16px 6px 16px !important; display: flex !important; align-items: center !important; gap: 4px !important; }
+.sn-pay-trx-label { font-weight: 800 !important; color: #0f172a !important; font-size: 13px !important; }
+
+.sn-pay-trx-input-wrap { padding: 0 16px 10px 16px !important; }
+.sn-pay-trx-input { width: 100% !important; box-sizing: border-box !important; background-color: #ffffff !important; border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; height: 46px !important; padding: 0 14px !important; font-weight: 800 !important; color: #0f172a !important; font-size: 14.5px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; outline: none !important; letter-spacing: 0.6px !important; text-transform: uppercase !important; transition: border-color 160ms ease, box-shadow 160ms ease !important; }
+.sn-pay-trx-input:focus { border-color: #00559b !important; box-shadow: 0 0 0 3px rgba(0, 85, 155, 0.12) !important; }
+.sn-pay-trx-input::placeholder { color: #94a3b8 !important; font-weight: 500 !important; font-family: ui-sans-serif, system-ui, sans-serif !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 13px !important; }
+
+.sn-pay-warning-wrap { padding: 0 16px 12px 16px !important; }
+.sn-pay-warning-box { background-color: #fffbeb !important; border: 1px solid #fde68a !important; border-radius: 12px !important; padding: 9px 12px !important; text-align: center !important; }
+.sn-pay-warning-title { color: #92400e !important; font-weight: 800 !important; font-size: 11.5px !important; margin-bottom: 2px !important; }
+.sn-pay-warning-desc { color: #b45309 !important; font-weight: 600 !important; font-size: 11px !important; line-height: 1.35 !important; }
+
+.sn-pay-submit-wrap { padding: 0 16px 8px 16px !important; }
+.sn-pay-submit-btn { width: 100% !important; box-sizing: border-box !important; height: 48px !important; border-radius: 14px !important; font-weight: 800 !important; font-size: 15.5px !important; border: none !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 8px !important; box-shadow: 0 10px 22px -6px rgba(15, 23, 42, 0.28) !important; color: #ffffff !important; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease !important; }
+.sn-pay-submit-btn:active { transform: scale(0.985) !important; }
+.sn-pay-btn-bkash { background: linear-gradient(135deg, #d81b60 0%, #9d174d 100%) !important; }
+.sn-pay-btn-nagad { background: linear-gradient(135deg, #eb1c24 0%, #c8141b 100%) !important; }
+.sn-pay-btn-rocket { background: linear-gradient(135deg, #8c1569 0%, #6d0f51 100%) !important; }
+
+.sn-pay-back-wrap { text-align: center !important; padding: 4px 0 12px 0 !important; }
+.sn-pay-back-btn { background: none !important; border: none !important; min-height: 38px !important; padding: 6px 14px !important; border-radius: 10px !important; font-size: 12px !important; font-weight: 700 !important; color: #64748b !important; text-decoration: none !important; cursor: pointer !important; }
+.sn-pay-back-btn:hover { background-color: #f1f5f9 !important; color: #334155 !important; }
+
+/* RESPONSIVE DESKTOP & MOBILE HARMONY */
+@media (min-width: 768px) {
+  .sn-acc-page, .sn-pay-page-wrapper {
+    max-width: 480px !important;
+    margin: 0 auto !important;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2) !important;
+    border-radius: 24px !important;
+    overflow: hidden !important;
+  }
+  body {
+    background-color: #080f24 !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: flex-start !important;
+    min-height: 100vh !important;
+    margin: 0 !important;
+  }
+  #root {
+    width: 100% !important;
+    max-width: 480px !important;
+    min-height: 100vh !important;
+    position: relative !important;
+    background: #f8fafc !important;
+    box-shadow: 0 0 60px rgba(0,0,0,0.4) !important;
+  }
+  nav {
+    max-width: 480px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    border-radius: 0 0 24px 24px !important;
+  }
+}
+@media (max-width: 767px) {
+  body {
+    background-color: #f8fafc !important;
+    margin: 0 !important;
+  }
+  #root {
+    width: 100% !important;
+    min-height: 100vh !important;
+    background: #f8fafc !important;
+  }
+}
+.sn-method-card-grid { display: flex; flex-direction: column; gap: 12px; }
+.sn-method-card {
+  position: relative;
+  width: 100%;
+  min-height: 82px;
+  padding: 15px 16px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 1.5px solid #e2e8f0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+  overflow: hidden;
+}
+.sn-method-card:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+.sn-method-card:active {
+  transform: scale(0.985);
+}
+.sn-method-card:focus-visible {
+  outline: 2px solid #00559b;
+  outline-offset: 2px;
+}
+.sn-method-card--active {
+  background: radial-gradient(circle at 100% 0%, rgba(14, 165, 233, 0.14) 0%, transparent 55%), linear-gradient(135deg, #eff6ff 0%, #ffffff 55%, #e6f2ff 100%);
+  border: 2px solid #00559b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 30px -10px rgba(0, 85, 155, 0.30), 0 4px 10px -4px rgba(0, 85, 155, 0.10);
+}
+.sn-method-card--gopay.sn-method-card--active {
+  background: radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 55%), linear-gradient(135deg, #ecfdf5 0%, #ffffff 55%, #e6f2ff 100%);
+}
+.sn-method-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+.sn-method-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+.sn-method-icon--auto {
+  background: #eff6ff;
+  color: #00559b;
+  border: 1px solid #dbeafe;
+}
+.sn-method-card--active .sn-method-icon--auto {
+  background: linear-gradient(135deg, #004480 0%, #0284c7 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 8px 18px -6px rgba(0, 85, 155, 0.55);
+  transform: scale(1.03);
+}
+.sn-method-icon--gopay {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #d1fae5;
+}
+.sn-method-card--active .sn-method-icon--gopay {
+  background: linear-gradient(135deg, #00559b 0%, #059669 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 8px 18px -6px rgba(5, 150, 105, 0.50);
+  transform: scale(1.03);
+}
+.sn-method-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.sn-method-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+.sn-method-card--active .sn-method-kicker {
+  color: #0284c7;
+}
+.sn-method-card--active .sn-method-kicker--em {
+  color: #047857;
+}
+.sn-method-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sn-method-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0b1f3a;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.sn-method-card--active .sn-method-title {
+  color: #003b6f;
+}
+.sn-method-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  line-height: 1.35;
+}
+.sn-method-meta-accent {
+  color: #00559b;
+  font-weight: 700;
+}
+.sn-method-meta-em {
+  color: #047857;
+  font-weight: 700;
+}
+.sn-method-radio {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  transition: all 180ms ease;
+}
+.sn-method-card--active .sn-method-radio {
+  border-color: #00559b;
+  background: #00559b;
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(0, 85, 155, 0.14), 0 4px 10px -2px rgba(0, 85, 155, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sn-method-card, .sn-method-icon, .sn-method-radio { transition: none; }
+  .sn-method-card:active, .sn-method-card--active .sn-method-icon { transform: none; }
+}
+</style>
+<script>
+window.showSnDepositModal = function(orderId, trxId, amount, method, walletNumber) {
+  try {
+    var existing = document.getElementById("sn777-global-deposit-modal");
+    if (existing) existing.remove();
+
+    var oid = orderId || ("ORD" + Date.now());
+    var trx = trxId || "SGFDGJGG";
+    var amt = (parseFloat(amount) || 100).toFixed(0);
+    var meth = method ? (method.toUpperCase()) : "BKASH";
+    var wallet = walletNumber || window._lastDepositWallet || "01996306610";
+    var nowTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+
+    var modalHtml = '<div id="sn777-global-deposit-modal" style="position:fixed;inset:0;z-index:9999999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,0.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-family:system-ui,-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;animation:snFadeIn 0.25s ease-out;">' +
+      '<div style="background:#ffffff;border-radius:32px;width:100%;max-width:400px;overflow:hidden;padding:24px 20px;position:relative;box-shadow:0 25px 60px -15px rgba(0,0,0,0.4);border:1px solid #f1f5f9;text-align:center;">' +
+        '<button id="sn-close-btn" style="position:absolute;right:16px;top:16px;background:#f1f5f9;border:none;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#64748b;font-size:16px;font-weight:bold;">✕</button>' +
+        '<div style="width:64px;height:64px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">' +
+          '<div style="width:44px;height:44px;border-radius:50%;background:#10b981;display:flex;align-items:center;justify-content:center;color:#ffffff;font-size:22px;font-weight:900;box-shadow:0 4px 12px rgba(16,185,129,0.35);">✓</div>' +
+        '</div>' +
+        '<h3 style="font-size:21px;font-weight:900;color:#0f172a;margin:0 0 4px 0;letter-spacing:-0.3px;">পেমেন্ট সফলভাবে জমা হয়েছে!</h3>' +
+        '<p style="font-size:12px;color:#64748b;font-weight:500;margin:0 0 16px 0;line-height:1.4;padding:0 8px;">আপনার TrxID সিস্টেমে যাচাই ও অনুমোদনের জন্য সংরক্ষিত করা হয়েছে</p>' +
+        '<div style="background:#f0f7ff;border:1px solid #dbeafe;border-radius:18px;padding:14px;margin-bottom:14px;text-align:left;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+            '<span style="font-size:12px;font-weight:700;color:#334155;">ট্রানজেকশন আইডি (TrxID)</span>' +
+            '<span style="background:#dcfce7;color:#15803d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9999px;">● ভেরিফাইড সাবমিশন</span>' +
+          '</div>' +
+          '<div style="background:#ffffff;border:1px solid #bfdbfe;border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);">' +
+            '<span id="sn-trx-text" style="font-size:18px;font-weight:900;color:#00559b;font-family:monospace;letter-spacing:1px;">' + trx + '</span>' +
+            '<button id="sn-copy-trx-btn" style="background:#f0f7ff;color:#00559b;border:1px solid #bfdbfe;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:4px;">📋 কপি</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:18px;padding:14px;margin-bottom:14px;font-size:12px;text-align:left;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+            '<span style="color:#64748b;font-weight:500;">পেমেন্ট মেথড:</span>' +
+            '<span style="font-weight:900;color:#0f172a;text-transform:uppercase;">' + meth + ' Deposit</span>' +
+          '</div>' +
+          (wallet ? '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-top:8px;border-top:1px solid #f1f5f9;">' +
+            '<span style="color:#64748b;font-weight:500;">রিসিভিং ওয়ালেট:</span>' +
+            '<span style="font-weight:900;color:#0f172a;font-family:monospace;">' + wallet + '</span>' +
+          '</div>' : '') +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-top:8px;border-top:1px solid #f1f5f9;">' +
+            '<span style="color:#64748b;font-weight:500;">ডিপোজিট পরিমাণ:</span>' +
+            '<span style="font-weight:900;color:#0f172a;font-size:13px;">৳' + amt + '</span>' +
+          '</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-top:8px;border-top:1px solid #f1f5f9;">' +
+            '<span style="color:#0f172a;font-weight:700;font-size:13px;">মোট ক্রেডিট হবে:</span>' +
+            '<span style="font-weight:900;color:#00559b;font-size:15px;">৳' + amt + '</span>' +
+          '</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid #f1f5f9;">' +
+            '<span style="color:#94a3b8;font-weight:500;">সাবমিটের সময়:</span>' +
+            '<span style="font-weight:700;color:#475569;font-family:monospace;">' + nowTime + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:600;color:#475569;margin-bottom:16px;">' +
+          '<span style="color:#10b981;font-size:13px;">🛡️</span> নিরাপদ ১২৮-বিট এনক্রিপ্টেড পেমেন্ট ভেরিফিকেশন' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<button id="sn-home-btn" style="background:#00559b;color:#ffffff;border:none;border-radius:16px;padding:14px;font-size:13.5px;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(0,85,155,0.25);display:flex;align-items:center;justify-content:center;gap:8px;">হোম পেজে ফিরে যান ➔</button>' +
+          '<button id="sn-print-btn" style="background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;border-radius:16px;padding:12px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🖨️ রসিদ প্রিন্ট বা ডাউনলোড করুন</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+    var div = document.createElement("div");
+    div.innerHTML = modalHtml;
+    document.body.appendChild(div.firstChild);
+
+    var modal = document.getElementById("sn777-global-deposit-modal");
+    var close = function() {
+      if (modal) modal.remove();
+    };
+
+    document.getElementById("sn-close-btn").onclick = close;
+    document.getElementById("sn-home-btn").onclick = function() {
+      close();
+      try {
+        var hBtn = document.querySelector('[data-tab="home"]') || Array.from(document.querySelectorAll('button')).find(function(b){ return b.textContent.includes('হোম'); });
+        if (hBtn) hBtn.click();
+      } catch(e) {}
+    };
+    document.getElementById("sn-print-btn").onclick = function() {
+      window.print();
+    };
+    document.getElementById("sn-copy-trx-btn").onclick = function() {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(trx).catch(function() {});
+        }
+        this.innerHTML = "✓ কপি হয়েছে!";
+        var btn = this;
+        setTimeout(function(){ btn.innerHTML = "📋 কপি"; }, 2000);
+      } catch(e) {}
+    };
+  } catch(err) {
+    console.warn("Modal error:", err);
+  }
+};
+
+window.showSnNoticeModal = function(customMsg) {
+  try {
+    var existing = document.getElementById("sn777-global-notice-modal");
+    if (existing) existing.remove();
+
+    var textMsg = customMsg || "পেমেন্ট গেটওয়ের লিমিটের সমস্যার কারণে এই মুহূর্তে ছোট এমাউন্ট ডিপোজিট প্রসেস করা যাচ্ছে না। সফল ডিপোজিটের জন্য অনুগ্রহ করে বড় অংকের অ্যামাউন্ট চেষ্টা করুন অথবা কিছুক্ষণ অপেক্ষা করে আবার ট্রাই করুন। ধন্যবাদ সহযোগিতার জন্য!";
+
+    var modalHtml = '<div id="sn777-global-notice-modal" style="position:fixed;inset:0;z-index:99999999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-family:system-ui,-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;animation:snFadeIn 0.25s ease-out;">' +
+      '<div style="background:linear-gradient(165deg, #131b2e 0%, #0d1322 60%, #080c17 100%);border-radius:28px;width:100%;max-width:390px;overflow:hidden;padding:28px 24px;position:relative;box-shadow:0 25px 60px -15px rgba(0,0,0,0.7), 0 0 30px rgba(245,158,11,0.2);border:1.5px solid rgba(245,158,11,0.35);text-align:center;">' +
+        '<button id="sn-notice-close-x" style="position:absolute;right:16px;top:16px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#94a3b8;font-size:16px;font-weight:bold;transition:all 0.2s;">✕</button>' +
+        '<div style="width:68px;height:68px;border-radius:50%;background:linear-gradient(135deg, #f59e0b 0%, #d97706 100%);display:flex;align-items:center;justify-content:center;margin:0 auto 16px auto;box-shadow:0 0 25px rgba(245,158,11,0.45);">' +
+          '<span style="font-size:32px;">⚠️</span>' +
+        '</div>' +
+        '<h3 style="font-size:20px;font-weight:900;color:#fbbf24;margin:0 0 10px 0;letter-spacing:-0.3px;text-transform:uppercase;">পেমেন্ট আপডেট নোটিশ</h3>' +
+        '<div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:16px;margin:16px 0;text-align:center;">' +
+          '<p style="font-size:13.5px;color:#e2e8f0;font-weight:600;margin:0;line-height:1.65;letter-spacing:0.2px;">' + textMsg + '</p>' +
+        '</div>' +
+        '<button id="sn-notice-close-btn" style="background:linear-gradient(135deg, #00559b 0%, #0077d9 100%);color:#ffffff;border:none;border-radius:16px;padding:14px;font-size:13.5px;font-weight:900;cursor:pointer;box-shadow:0 6px 20px rgba(0,85,155,0.4);width:100%;letter-spacing:0.5px;transition:all 0.2s;text-transform:uppercase;">ঠিক আছে (আমি বুঝতে পেরেছি)</button>' +
+      '</div>' +
+    '</div>';
+
+    var div = document.createElement("div");
+    div.innerHTML = modalHtml;
+    document.body.appendChild(div.firstChild);
+
+    var modal = document.getElementById("sn777-global-notice-modal");
+    var close = function() {
+      if (modal) modal.remove();
+    };
+
+    document.getElementById("sn-notice-close-x").onclick = close;
+    document.getElementById("sn-notice-close-btn").onclick = close;
+  } catch(err) {
+    console.warn("Notice modal error:", err);
+  }
+};
+</script>
+<style>
+@keyframes snFadeIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+</style>
+<style id="sn777-account-v2-styles">
+/* MY ACCOUNT V2 — MATCHING REFERENCE SCREENSHOT 2 (COMPACT SLIM HEIGHT) */
+.sn-acc-page {
+  background-color: #eef2f6 !important;
+  min-height: 100vh !important;
+  color: #1e293b !important;
+  padding-bottom: 96px !important;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif !important;
+}
+.sn-acc-topbar {
+  background: linear-gradient(180deg, #1d439c 0%, #173682 100%) !important;
+  color: #ffffff !important;
+  padding: 6px 12px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 50 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16) !important;
+  min-height: 46px !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-topbar-left {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+}
+.sn-acc-menu-btn {
+  background: transparent !important;
+  border: none !important;
+  color: #ffffff !important;
+  padding: 4px !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 6px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+}
+.sn-acc-brand {
+  font-size: 18px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.02em !important;
+  color: #ffffff !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  text-transform: uppercase !important;
+}
+.sn-acc-topbar-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-top-pill {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border-radius: 9999px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  min-height: 28px !important;
+  transition: background-color 0.15s ease, transform 0.15s ease !important;
+}
+.sn-acc-top-pill:active {
+  transform: scale(0.96) !important;
+}
+.sn-acc-top-pill-dot {
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 9999px !important;
+  background-color: #22c55e !important;
+  display: inline-block !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-profile-strip {
+  background: #ffffff !important;
+  padding: 8px 12px 10px 12px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-avatar {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 9999px !important;
+  background: #f1f5f9 !important;
+  border: 1px solid #e2e8f0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  color: #64748b !important;
+}
+.sn-acc-user-meta {
+  flex: 1 !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+.sn-acc-username {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.01em !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.sn-acc-subline {
+  font-size: 11.5px !important;
+  color: #64748b !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-wrap: wrap !important;
+}
+.sn-acc-subval {
+  color: #1d4ed8 !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.sn-acc-close-btn {
+  background: transparent !important;
+  border: none !important;
+  color: #64748b !important;
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 9999px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-close-btn:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+.sn-acc-container {
+  max-width: 1024px !important;
+  margin: 0 auto !important;
+  padding: 8px 8px 0 8px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-sections-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+@media (min-width: 768px) {
+  .sn-acc-sections-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .sn-acc-sections-grid > .sn-acc-card:nth-child(5) {
+    grid-column: 1 / -1 !important;
+  }
+}
+.sn-acc-card {
+  background: #ffffff !important;
+  border-radius: 12px !important;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.05) !important;
+  border: 1px solid rgba(226, 232, 240, 0.8) !important;
+  padding: 9px 12px 8px 12px !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-wallet-grid {
+  display: grid !important;
+  grid-template-columns: 1fr auto 1fr !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+.sn-acc-wallet-col {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  min-width: 0 !important;
+}
+.sn-acc-wallet-col-right {
+  align-items: flex-end !important;
+  text-align: right !important;
+}
+.sn-acc-wallet-label-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+  white-space: nowrap !important;
+}
+.sn-acc-wallet-icon-btn {
+  background: transparent !important;
+  border: none !important;
+  color: #64748b !important;
+  padding: 1px !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 4px !important;
+}
+.sn-acc-wallet-amount-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+.sn-acc-wallet-dot-active {
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 9999px !important;
+  background-color: #10b981 !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-wallet-dot-muted {
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 9999px !important;
+  background-color: #cbd5e1 !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-wallet-amount {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  color: #1d4ed8 !important;
+  font-variant-numeric: tabular-nums !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.02em !important;
+}
+.sn-acc-wallet-amount-muted {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  color: #94a3b8 !important;
+  font-variant-numeric: tabular-nums !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.02em !important;
+}
+.sn-acc-toggle-wrap {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  cursor: pointer !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 2px !important;
+}
+.sn-acc-toggle-track {
+  width: 46px !important;
+  height: 24px !important;
+  border-radius: 9999px !important;
+  background: #a7f3d0 !important;
+  padding: 2px !important;
+  display: flex !important;
+  align-items: center !important;
+  transition: background-color 0.2s ease !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-toggle-thumb {
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 9999px !important;
+  background: #10b981 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+.sn-acc-toggle-label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+}
+.sn-acc-sec-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-bottom: 6px !important;
+}
+.sn-acc-sec-bar {
+  width: 3.5px !important;
+  height: 13px !important;
+  border-radius: 9999px !important;
+  background: #1d439c !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-sec-title {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  line-height: 1.2 !important;
+}
+.sn-acc-grid-4 {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+.sn-acc-grid-3 {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+.sn-acc-action-btn {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 4px !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 2px 0 !important;
+  cursor: pointer !important;
+  text-align: center !important;
+  min-height: 0 !important;
+  transition: transform 0.15s ease !important;
+}
+.sn-acc-action-btn:active {
+  transform: scale(0.95) !important;
+}
+.sn-acc-action-circle {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 9999px !important;
+  background: #264ca0 !important;
+  color: #ffffff !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 2px 6px rgba(29, 67, 156, 0.2) !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-action-label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  line-height: 1.2 !important;
+}
+.sn-acc-logout-btn {
+  width: 100% !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  color: #1e293b !important;
+  border-radius: 12px !important;
+  padding: 10px 14px !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  cursor: pointer !important;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04) !important;
+}
+.sn-acc-logout-btn:active {
+  transform: scale(0.98) !important;
+}
+.sn-acc-modal-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 100500 !important;
+  background: rgba(15, 23, 42, 0.65) !important;
+  backdrop-filter: blur(4px) !important;
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  padding: 28px 14px 24px 14px !important;
+  overflow-y: auto !important;
+}
+.sn-acc-modal-card {
+  background: #ffffff !important;
+  width: 100% !important;
+  max-width: 440px !important;
+  max-height: 88vh !important;
+  border-radius: 18px !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-shadow: 0 24px 50px rgba(15, 23, 42, 0.35) !important;
+  color: #1e293b !important;
+}
+.sn-acc-modal-head {
+  background: linear-gradient(180deg, #1d439c 0%, #173682 100%) !important;
+  color: #ffffff !important;
+  padding: 12px 16px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-modal-body {
+  padding: 14px 16px !important;
+  overflow-y: auto !important;
+  flex: 1 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+.sn-acc-field {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+}
+.sn-acc-field-label {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: #1d439c !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+.sn-acc-input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  padding: 8px 10px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: #0f172a !important;
+  background: #ffffff !important;
+  outline: none !important;
+}
+.sn-acc-input:focus {
+  border-color: #1d439c !important;
+}
+.sn-acc-btn-primary {
+  width: 100% !important;
+  background: #1d439c !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 10px !important;
+  padding: 10px 14px !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  text-align: center !important;
+}
+.sn-acc-btn-secondary {
+  width: 100% !important;
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border: none !important;
+  border-radius: 10px !important;
+  padding: 9px 14px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  text-align: center !important;
+}
+@keyframes snAccPop {
+  0% { opacity: 0; transform: scale(0.86); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.sn-acc-toast-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 100600 !important;
+  background: rgba(15, 23, 42, 0.14) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px !important;
+}
+.sn-acc-toast-card {
+  width: min(76vw, 260px) !important;
+  background: #ffffff !important;
+  border-radius: 14px !important;
+  padding: 20px 18px 16px 18px !important;
+  box-shadow: 0 16px 45px rgba(15, 23, 42, 0.22) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  animation: snAccPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  box-sizing: border-box !important;
+}
+.sn-acc-toast-circle {
+  width: 54px !important;
+  height: 54px !important;
+  border-radius: 9999px !important;
+  border: 2.5px solid #a7f3d0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-bottom: 12px !important;
+  flex-shrink: 0 !important;
+}
+.sn-acc-toast-msg {
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  color: #334155 !important;
+  line-height: 1.4 !important;
+}
+</style>
+
+<script type="text/javascript">
+(function() {
+  // Canonical bilingual entries: [bn, en, optionalAliases[]]
+  var _snEntries = [
+    // Navigation, Sidebar & Headers
+    ["হোম", "Home"],
+    ["ভাষা", "Language"],
+    ["প্রমোশন", "Promotions"],
+    ["রেফারেল", "Referral"],
+    ["রেফার বোনাস", "Referral Bonus"],
+    ["এফিলিয়েট", "Affiliate", ["এফিলিয়েট"]],
+    ["এফিলিয়েট প্রোগ্রাম", "Affiliate Program"],
+    ["বিজয়ীদের তালিকা", "Winners List"],
+    ["দৈনিক স্ট্রিক", "Daily Streak"],
+    ["হিস্ট্রি", "History", ["হিস্টোরি", "হিস্টরি"]],
+    ["বাজি রেকর্ডস", "Bet Records"],
+    ["টার্নওভার", "Turnover"],
+    ["লেনদেনের রেকর্ড", "Transaction Records", ["TRANSACTION RECORD"]],
+    ["প্রোফাইল", "Profile"],
+    ["ব্যক্তিগত তথ্য", "Personal Info"],
+    ["পাসওয়ার্ড পরিবর্তন", "Change Password", ["পাসওয়ার্ড পরিবর্তন"]],
+    ["ইনবক্স", "Inbox"],
+    ["যোগাযোগ করুন", "Contact Us"],
+    ["টেলিগ্রাম লাইভ চ্যাট", "Telegram Live Chat"],
+    ["লাইভ চ্যাট", "Live Chat"],
+    ["টেলিগ্রাম গ্রুপ", "Telegram Group"],
+    ["টেলিগ্রাম সাপোর্ট", "Telegram Support"],
+    ["ওয়েব অ্যাপ ইনস্টল", "Install Web App"],
+    ["লগ আউট", "Log Out"],
+    ["ডিপোজিট", "Deposit", ["DEPOSIT / ডিপোজিট", "DEPOSIT"]],
+    ["উত্তোলন", "Withdraw", ["WITHDRAW / উত্তোলন", "WITHDRAW", "উইথড্র"]],
+    ["বোনাস ওয়ালেট", "Bonus Wallet"],
+    ["প্রধান ওয়ালেট", "Main Wallet"],
+    ["মেইন ওয়ালেট", "Main Wallet"],
+    ["মেইন", "Main"],
+    ["বোনাস", "Bonus"],
+    ["মাই ভিআইপি", "My VIP"],
+    ["আমার প্রচার", "My Promotion"],
+    ["মাই একাউন্ট", "My Account"],
+    ["তহবিল", "Funds"],
+    ["ফান্ডস", "Funds"],
+    ["হট গেম", "Hot Games"],
+    ["স্পোর্ট", "Sports"],
+    ["ক্যাসিনো", "Casino"],
+    ["স্লট", "Slots"],
+    ["ক্র্যাশ", "Crash"],
+    ["টেবিল", "Table"],
+    ["ফিশিং", "Fishing"],
+    ["আর্কেড", "Arcade"],
+    ["লটারি", "Lottery"],
+    ["GAMES", "GAMES"],
+    ["OTHERS", "OTHERS"],
+    ["মেনু", "Menu"],
+    ["ফিরে যান", "Back"],
+    ["বন্ধ করুন", "Close"],
+    ["তথ্য", "Info"],
+    ["অ্যাপ ডাউনলোড", "Apps Download"],
+    ["ডাউনলোড", "Download", ["DOWNLOAD"]],
+    ["অ্যাপ", "App"],
+    ["স্বাগতম,", "Welcome,"],
+    ["মেইন ব্যালেন্স", "Main Balance"],
+    ["জয়েন্ট নাও (Join Now)", "Join Now"],
+    ["এডমিন কন্ট্রোল", "Admin Control"],
+
+    // Funds / Deposit / Withdraw / Bank Account Section
+    ["এমাউন্ট", "Amount", ["AMOUNT"]],
+    ["সাবমিট", "Submit"],
+    ["প্রসেসিং...", "Processing..."],
+    ["পেমেন্ট পদ্ধতি নির্বাচন করুন", "Select Payment Method"],
+    ["ডিপোজিট পরিমাণ", "Deposit Amount"],
+    ["ডিপোজিট চ্যানেল নির্বাচন করুন", "Select Deposit Channel"],
+    ["১টি চ্যানেল সক্রিয়", "1 Channel Active"],
+    ["ইনস্ট্যান্ট", "Instant"],
+    ["(অটো গেটওয়ে)", "(Auto Gateway)"],
+    ["ম্যানুয়াল পেমেন্ট", "Manual Payment"],
+    ["অন্য কোনো পরিমাণ লিখুন", "Enter another amount"],
+    ["নগদ", "Nagad", ["NAGAD"]],
+    ["বিকাশ", "Bkash", ["bKash", "BKASH"]],
+    ["রকেট", "Rocket", ["ROCKET"]],
+    ["উপায়", "Upay", ["উপায়", "UPAY"]],
+    ["উত্তোলনের একাউন্ট সিলেক্ট করুন", "Select Withdraw Account"],
+    ["উত্তোলনের ব্যাংক একাউন্ট", "Withdraw Bank Account"],
+    ["নতুন যোগ করুন", "Add New"],
+    ["+ ব্যাংক একাউন্ট যোগ করুন", "+ Add Bank Account"],
+    ["উত্তোলনের জন্য আপনার বিকাশ, নগদ, রকেট, উপায় বা USDT একাউন্ট যুক্ত করুন", "Add your Bkash, Nagad, Rocket, Upay or USDT account for withdrawal"],
+    ["ব্যাংক একাউন্ট", "Bank Account"],
+    ["✓ সিলেক্টেড", "✓ Selected"],
+    ["হোল্ডার:", "Holder:"],
+    ["একাউন্ট মুছুন", "Delete Account"],
+    ["যে একাউন্টে টাকা নিতে চান সেটির উপর ট্যাপ করে সিলেক্ট করুন", "Tap on the account you want to withdraw to"],
+    ["ব্যাংক একাউন্ট যোগ করুন", "Add Bank Account"],
+    ["পেমেন্ট মেথড নির্বাচন করুন:", "Select Payment Method:"],
+    ["একাউন্ট হোল্ডারের নাম:", "Account Holder Name:"],
+    ["আপনার নাম লিখুন", "Enter your name"],
+    ["একাউন্ট / মোবাইল নম্বর:", "Account / Mobile Number:"],
+    ["USDT ওয়ালেট অ্যাড্রেস:", "USDT Wallet Address:"],
+    ["T... / 0x... ওয়ালেট অ্যাড্রেস", "T... / 0x... Wallet Address"],
+    ["একাউন্ট যুক্ত করুন", "Add Account"],
+    ["অনুগ্রহ করে সঠিক নম্বর বা ওয়ালেট অ্যাড্রেস লিখুন", "Please enter a valid number or wallet address"],
+    ["আপনি কি এই ব্যাংক একাউন্টটি মুছে ফেলতে চান?", "Are you sure you want to delete this bank account?"],
+
+    // Transaction History Modal
+    ["সব / সকল", "ALL", ["ALL / সকল"]],
+    ["কোনো রেকর্ড পাওয়া যায়নি", "NO RECORDS FOUND"],
+    ["ইউজারনেম", "USERNAME"],
+    ["ব্যালেন্স", "BALANCE"],
+    ["অর্ডার আইডি", "ORDER ID"],
+    ["উইথড্র নম্বর", "WITHDRAW NUMBER"],
+    ["উইথড্র নং", "WITHDRAW NO"],
+    ["ডিপোজিট নং", "DEPOSIT NO"],
+    ["পেমেন্ট মেথড", "PAY TYPE"],
+    ["স্ট্যাটাস", "STATUS"],
+    ["তারিখ", "DATE"],
+    ["সফল", "Success"],
+    ["পেন্ডিং", "Pending"],
+    ["বাতিল", "Cancelled"],
+    ["পূর্বের পেজে ফিরে যান", "Return to Previous Page"],
+
+    // Checkout / Payment / Success / Alert Modals
+    ["কম বা বেশি টাকা পাঠাবেন না", "Do not send more or less money"],
+    ["কপি", "Copy"],
+    ["কপি হয়েছে", "Copied"],
+    ["কপি করা হয়েছে!", "Copied!"],
+    ["TrxID লিখুন", "Enter TrxID"],
+    ["ক্যাশআউট / সেন্ড মানি TrxID নম্বরটি লিখুন", "Enter Cashout / Send Money TrxID Number"],
+    ["সতর্কতা:", "Warning:"],
+    ["লেনদেন আইডি সঠিকভাবে পূরণ করতে হবে, অন্যথায় ক্রেডিট ব্যর্থ হবে!!", "Transaction ID must be filled accurately, otherwise credit will fail!!"],
+    ["জমা দিন", "Submit"],
+    ["পেমেন্ট সফলভাবে জমা হয়েছে!", "Payment submitted successfully!"],
+    ["উত্তোলন সফলভাবে জমা হয়েছে!", "Withdrawal submitted successfully!"],
+    ["পাসওয়ার্ড পরিবর্তন সফল!", "Password Changed Successfully!"],
+    ["আপনার একাউন্টের পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।", "Your account password has been changed successfully."],
+    ["আপনার উইথড্র রিকোয়েস্ট সফলভাবে গ্রহণ করা হয়েছে। স্বল্প সময়ের মধ্যে আপনার একাউন্টে টাকা পৌঁছে যাবে।", "Your withdrawal request has been received. Funds will arrive in your account shortly."],
+    ["আপনার ডিপোজিট রিকোয়েস্ট ও ট্রানজ্যাকশন আইডি সফলভাবে জমা হয়েছে। ৫ থেকে ১০ মিনিটের মধ্যে একাউন্টে ব্যালেন্স যুক্ত হবে।", "Your deposit request and TrxID have been submitted. Balance will be added within 5 to 10 minutes."],
+    ["হোমে ফিরে যান", "Return Home"],
+    ["হোম পেজে ফিরে যান", "Return to Home"],
+    ["SN777 নিরাপদ লেনদেন এনক্রিপশন", "SN777 Secure Transaction Encryption"],
+    ["অর্ডার আইডি (Order ID)", "Order ID"],
+    ["ট্রানজ্যাকশন আইডি (TrxID):", "Transaction ID (TrxID):"],
+    ["উইথড্র আইডি (Withdraw ID)", "Withdraw ID"],
+    ["একাউন্ট নম্বর (Account):", "Account Number:"],
+    ["ব্যক্তিগত", "Personal"],
+    ["যাচাইাধীন", "Verifying"],
+    ["রসিদ প্রিন্ট বা ডাউনলোড করুন", "Print or Download Receipt"],
+    ["সীমা সতর্কতা!", "Limit Alert!"],
+    ["সর্বনিম্ন ডিপোজিট", "Minimum Deposit"],
+    ["দয়া করে সর্বনিম্ন", "Please deposit minimum"],
+    ["৫০০ টাকা", "500 BDT"],
+    ["২০০ টাকা", "200 BDT"],
+    ["২৫,০০০ টাকা", "25,000 BDT"],
+    ["ডিপোজিট করেন", "now."],
+    ["৳২০০ সিলেক্ট করে এগিয়ে যান", "Select ৳200 & Continue"],
+    ["অলরেডি আপনার অ্যাপটি ইনস্টল করা আছে।", "Your app is already installed."],
+    ["মেগা অফার!", "Mega Offer!"],
+    ["২০০% বোনাস", "200% Bonus"],
+    ["আপনার প্রথম ডিপোজিটে পান", "Get on your first deposit"],
+    ["৩ গুণ বেশি ব্যালেন্স!", "3X More Balance!"],
+    ["ডিপোজিট করুন", "Deposit Now"],
+    ["পরে করব", "Maybe Later"],
+    ["পেমেন্ট আপডেট নোটিশ", "Payment Update Notice"],
+    ["ঠিক আছে (আমি বুঝতে পেরেছি)", "OK (I Understand)"],
+
+    // Auth (Login / Signup / Forgot Password)
+    ["লগইন", "Login"],
+    ["লগইন করুন", "Log In"],
+    ["সাইন আপ", "Sign Up"],
+    ["রেজিস্ট্রেশন", "Sign Up"],
+    ["রেজিস্ট্রেশন করুন", "Register Now"],
+    ["প্রবেশ করুন", "Log In"],
+    ["পাসওয়ার্ড পুনরুদ্ধার", "Recover Password"],
+    ["পাসওয়ার্ড ভুলে গেছেন?", "Forgot Password?", ["পাসওয়ার্ড ভুলে গেছেন?"]],
+    ["নতুন একাউন্ট খুলে অফারগুলো উপভোগ করুন", "Create a new account to enjoy all offers"],
+    ["এসএমএস এর মাধ্যমে পাসওয়ার্ড পরিবর্তন করুন", "Reset password via SMS"],
+    ["আপনার একাউন্টে লগইন করুন", "Log in to your account"],
+    ["মুদ্রা বেছে নিন", "Select Currency"],
+    ["৪-১৫ অক্ষর, সংখ্যার অনুমতি দিন", "4-15 chars, letters & numbers"],
+    ["আপনার ইউজারনেম লিখুন", "Enter your username"],
+    ["পাসওয়ার্ড", "Password", ["পাসওয়ার্ড"]],
+    ["৬-২০টি অক্ষর এবং সংখ্যা", "6-20 letters and numbers"],
+    ["আপনার পাসওয়ার্ড দিন", "Enter your password"],
+    ["৬~২০ অক্ষরের মধ্যে।", "Between 6~20 characters."],
+    ["অন্তত একটি বড় হাতের বর্ণমালা।", "At least one uppercase letter."],
+    ["কমপক্ষে একটি সংখ্যা।", "At least one number."],
+    ["ফোন নাম্বার", "Phone Number"],
+    ["আপনার ফোন নম্বর লিখুন।", "Enter your phone number"],
+    ["রেফারাল কোড (ঐচ্ছিক)", "Referral Code (Optional)"],
+    ["কোড অথবা ইউজারনেম", "Code or username"],
+    ["রেফারেল সংযোগ সফল হয়েছে!", "Referral Connected!"],
+    ["6-ডিজিটের কোড", "6-Digit Code"],
+    ["নতুন পাসওয়ার্ড", "New Password"],
+    ["কনফার্ম পাসওয়ার্ড", "Confirm Password"],
+    ["পাসওয়ার্ড পরিবর্তন করুন", "Change Password"],
+    ["যাচাইকরণ কোড পাঠান", "Send Verification Code"],
+    ["লগইন পেজে ফিরে যান", "Back to Login"],
+    ["ইতিমধ্যে একজন সদস্য ?", "Already a member?"],
+    ["নতুন সদস্য ?", "New member?"],
+    ["শর্তাবলী", "Terms & Conditions"],
+    ["গোপনীয়তা নীতি", "Privacy Policy"],
+    ["আপনার একাউন্টের নিরাপত্তা নিশ্চিত করতে লগইন তথ্য কারো সাথে শেয়ার করবেন না।", "Never share your login details with anyone to keep your account safe."],
+
+    // Account & Sub-modals
+    ["ইমেল", "Email"],
+    ["ফেসবুক", "Facebook"],
+    ["ইমেল সাপোর্ট", "Email Support"],
+    ["ফেসবুক ও কমিউনিটি", "Facebook & Community"],
+    ["এডিট করুন", "Edit"],
+    ["সম্পূর্ণ নাম", "Full Name"],
+    ["সম্পন্ন", "Verified"],
+    ["অসম্পূর্ণ", "Incomplete"],
+    ["আপনার সম্পূর্ণ নাম লিখুন", "Enter your full name"],
+    ["আপনার ইউজারনেম", "Your username"],
+    ["জন্মদিন", "Birthday"],
+    ["যোগ করা হয়নি", "Not added"],
+    ["ই-মেইল", "Email"],
+    ["অ্যাড করা হয়নি", "Not added"],
+    ["তথ্য সংরক্ষণ করুন", "Save Info"],
+    ["আপনার তথ্য সফলভাবে আপডেট হয়েছে!", "Your info has been updated successfully!"],
+    ["নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", "New Password (min 6 chars)"],
+    ["নতুন পাসওয়ার্ড লিখুন", "Enter new password"],
+    ["পাসওয়ার্ড নিশ্চিত করুন", "Confirm Password"],
+    ["আবার নতুন পাসওয়ার্ড লিখুন", "Re-enter new password"],
+    ["সংরক্ষণ হচ্ছে...", "Saving..."],
+    ["পাসওয়ার্ড আপডেট করুন", "Update Password"],
+    ["পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে!", "Password must be at least 6 characters!"],
+    ["দুটি পাসওয়ার্ড মেলেনি!", "Passwords do not match!"],
+    ["পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!", "Password changed successfully!"],
+    ["ভিআইপি পয়েন্টস (VP)", "VIP Points (VP)"],
+    ["মোট বোনাস ওয়ালেট ব্যালেন্স", "Total Bonus Wallet Balance"],
+    ["প্রমো কোড ব্যবহার করুন", "Use Promo Code"],
+    ["ভাউচার কোড রিডিম করুন", "Redeem Voucher Code"],
+    ["প্রতিটি রেফারে ৳২৫০ বোনাস পান!", "Get ৳250 Bonus per Referral!"],
+    ["বন্ধু রেজিস্ট্রেশন করলে ৳৫০ এবং প্রথম ডিপোজিটে আরও ৳২০০ বোনাস যুক্ত হবে।", "Get ৳50 when friend registers and ৳200 more on their first deposit."],
+    ["আপনার রেফারেল লিংক", "Your Referral Link"],
+    ["আপনার রেফারেল লিঙ্ক", "Your Referral Link"],
+    ["রেফারেল লিংক কপি করুন", "Copy Referral Link"],
+    ["সম্পূর্ণ রেফার ড্যাশবোর্ড দেখুন", "View Full Referral Dashboard"],
+    ["প্রতিদিন চেক-ইন করে বোনাস জিতুন!", "Check in daily to win bonuses!"],
+    ["১ম দিন ৳৫০, এবং প্রতিদিন +৳১০ করে বাড়বে (৭ম দিন ৳১১০)", "Day 1 ৳50, increasing +৳10 daily (Day 7 ৳110)"],
+    ["আজকের চেক-ইন সম্পন্ন", "Today's check-in complete"],
+    ["সাম্প্রতিক কোনো বাজির রেকর্ড নেই", "No recent bet records"],
+    ["এই ফিল্টারে কোনো বাজির রেকর্ড নেই", "No bet records in this filter"],
+    ["Aviator, Crash বা অন্যান্য গেম খেললেই প্রতিটি বাজির হিস্ট্রি এখানে স্বয়ংক্রিয়ভাবে যুক্ত হবে।", "Play Aviator, Crash or other games and every bet history will appear here automatically."],
+    ["অন্য ফিল্টার বা 'সব' ট্যাব সিলেক্ট করে দেখুন।", "Try selecting another filter or the 'All' tab."],
+    ["গেম খেলতে হোমে যান", "Go to Home to Play"],
+    ["সাম্প্রতিক", "Recent"],
+    ["বাজি", "Bet"],
+    ["গুণিতক", "Multiplier"],
+    ["প্রাপ্তি", "Payout"],
+    ["নিট", "Net"],
+    ["জয়", "Win"],
+    ["পরাজয়", "Loss"],
+    ["সব", "All"],
+    ["মোট জয়", "Total Win"],
+    ["নিট লাভ/ক্ষতি", "Net Profit/Loss"],
+    ["✓ এই সাইটে কোনো টার্নওভার নেই", "✓ No Turnover Requirement Here"],
+    ["শুধুমাত্র ডিপোজিট করলেই টার্নওভার সম্পন্ন হয়। ডিপোজিট করার সাথে সাথেই আপনি সরাসরি উত্তোলন (Withdraw) দিতে পারবেন।", "Just make a deposit to complete turnover. You can withdraw directly right after depositing."],
+    ["বাজি টার্নওভার শর্ত", "Bet Turnover Requirement"],
+    ["নেই (৳0.00)", "None (৳0.00)"],
+    ["টার্নওভার স্ট্যাটাস", "Turnover Status"],
+    ["সম্পন্ন ✓ (উত্তোলনযোগ্য)", "Completed ✓ (Withdrawable)"],
+    ["ডিপোজিট প্রয়োজন", "Deposit Required"],
+    ["উত্তোলন করুন", "Withdraw Now"],
+    ["টার্নওভার সম্পর্কিত নীতিমালা", "Turnover Policy"],
+    ["টার্নওভার সম্পন্ন", "Turnover Done"],
+    ["সরাসরি উত্তোলনযোগ্য", "Directly Withdrawable"],
+    ["SN777 এ আপনাকে স্বাগতম!", "Welcome to SN777!"],
+    ["আপনার প্রথম ডিপোজিটে আকর্ষণীয় বোনাস ও ফ্রি স্পিন অফার উপভোগ করুন।", "Enjoy exciting bonuses and free spin offers on your first deposit."],
+    ["অফিশিয়াল সাপোর্ট ইমেল", "Official Support Email"],
+    ["ইমেল পাঠান", "Send Email"],
+    ["লাইভ চ্যাটে যোগাযোগ করুন", "Contact via Live Chat"],
+    ["SN777 অফিশিয়াল কমিউনিটি", "SN777 Official Community"],
+    ["নতুন অফার, বোনাস আপডেট ও দ্রুত সাপোর্টের জন্য আমাদের অফিশিয়াল চ্যানেল ও লাইভ চ্যাটে যুক্ত থাকুন।", "Join our official channel and live chat for new offers, bonus updates & fast support."],
+    ["অফিশিয়াল পেজ / সাপোর্টে যান", "Go to Official Page / Support"],
+    ["সরাসরি লাইভ চ্যাট খুলুন", "Open Live Chat Directly"],
+
+    // Promo, Refer, Bonus Wallet, VIP, Voucher
+    ["ক্যাশব্যাক ভাউচার", "Cashback Voucher"],
+    ["ভাউচার কোড", "Voucher Code"],
+    ["ক্যাশ বোনাস পাওয়ার সহজ উপায়!", "Easy way to get cash bonus!"],
+    ["আপনার কাছে কি কোনো মেম্বার ভাউচার কোড আছে? তাহলে সেটি নিচে লিখে সাবমিট করুন এবং ব্যালেন্সে অ্যাড করে নিন!", "Have a member voucher code? Enter it below and submit to add to your balance!"],
+    ["আপনার ব্রাউজার থেকে পেস্ট করার অনুমতি দিন অথবা ম্যানুয়ালি টাইপ করুন।", "Allow paste from browser or type manually."],
+    ["যাচাই করা হচ্ছে...", "Verifying..."],
+    ["কোড যোগ করুন", "Add Code"],
+    ["পেস্ট", "Paste"],
+    ["ভাউচার কোড লিখুন", "Enter Voucher Code"],
+    ["শর্তাবলী দেখুন", "View Terms & Conditions"],
+    ["* প্রমো কোড এবং ভাউচার কোড সম্পূর্ণ আলাদা। এডমিন বা সাপোর্ট পেজ থেকে ভাউচার সংগ্রহ করা যায়।", "* Promo code and voucher code are separate. Get vouchers from admin or support page."],
+    ["• একটি একাউন্টে প্রতিটি ভাউচার কোড শুধুমাত্র একবারই ব্যবহারযোগ্য।", "• Each voucher code can only be used once per account."],
+    ["• সফলভাবে ভাউচার রিডিম করার সাথে সাথে অ্যাকাউন্টে টাকা ক্রেডিট হবে।", "• Funds are credited immediately after redeeming a valid voucher."],
+    ["• যেকোনো অবৈধ বা হ্যাকিং প্রচেষ্টায় আইডি সাময়িক ব্লক হতে পারে।", "• Any invalid or hacking attempt may result in temporary account suspension."],
+    ["মোট রেফারেল বোনাস", "Total Referral Bonus"],
+    ["সফল রেফারেল", "Successful Referrals"],
+    ["প্রতি রেফারে", "Per Referral"],
+    ["আপনার রেফার কোড", "Your Referral Code"],
+    ["রেফার লিঙ্ক", "Referral Link"],
+    ["শেয়ার করুন", "Share"],
+    ["QR কোড স্ক্যান করুন", "Scan QR Code"],
+    ["আপনার রেফারেল", "Your Referrals"],
+    ["SN777 রেফার বোনাস", "SN777 Refer Bonus"],
+    ["বন্ধুদের রেফার করুন", "Refer Friends"],
+    ["আপনার রেফার কোড শেয়ার করুন। বন্ধু সাইন আপ করলেই বোনাস পাবেন।", "Share your referral code. Earn bonus as soon as a friend signs up."],
+    ["এখনো কোনো রেফারেল নেই। আপনার রেফার কোড শেয়ার করুন!", "No referrals yet. Share your referral code!"],
+    ["বোনাস ওয়ালেট ব্যালেন্স", "Bonus Wallet Balance"],
+    ["উপলব্ধ বোনাস", "Available Bonus"],
+    ["অ্যাক্টিভ বোনাস ব্যালেন্স", "Active Bonus Balance"],
+    ["গেম খেলুন", "Play Games"],
+    ["কোনো বোনাস নেই।", "No bonus available."],
+    ["লেভেল", "Level"],
+    ["আপনি সর্বোচ্চ ভিআইপি লেভেলে পৌঁছেছেন।", "You have reached the highest VIP level."],
+    ["বিস্তারিত", "Details"],
+    ["ভিআইপি লেভেল সুবিধাসমূহ", "VIP Level Benefits"],
+    ["বন্ধ", "Close"],
+    ["লেভেল 1", "Level 1"],
+    ["লেভেল 2", "Level 2"],
+    ["লেভেল 3", "Level 3"],
+    ["লেভেল 4", "Level 4"],
+    ["বেসিক ক্যাশব্যাক ও সাপোর্ট", "Basic Cashback & Support"],
+    ["৩% সাপ্তাহিক ক্যাশব্যাক", "3% Weekly Cashback"],
+    ["৫% রিলোড বোনাস + দ্রুত উইথড্র", "5% Reload Bonus + Fast Withdraw"],
+    ["ভিআইপি ম্যানেজার ও ১০% রিবেট", "VIP Manager & 10% Rebate"],
+    ["VP কনভার্ট", "Convert VP"],
+    ["পয়েন্টস", "Points"],
+    ["VP কনভার্সন রেশিও :", "VP Conversion Ratio :"],
+    ["রিয়েল মানি", "Real Money"],
+    ["রিয়েল মানিতে কনভার্ট করুন", "Convert to Real Money"],
+    ["বোনাস রিফ্রেশ", "Refresh Bonus"],
+
+    // Install Modal & Live Support Overlay & Telegram Widget
+    ["Install App", "Install App"],
+    ["Cancel", "Cancel"],
+    ["Install", "Install"],
+    ["Sn777.site ওয়েব অ্যাপ", "Sn777.site Web App"],
+    ["অফিসিয়াল ওয়েব অ্যাপ", "Official Web App"],
+    ["ফোনে শর্টকাট অ্যাপ বানাতে:", "Add App Shortcut on Phone:"],
+    ["লাইভ সাপোর্ট টিম", "Live Support Team"],
+    ["কানেক্ট হচ্ছে...", "Connecting..."],
+    ["এনক্রিপ্টেড", "Encrypted"],
+    ["আপনার নিরাপদ সুরক্ষার জন্য ইউজার আইডি অথেন্টিকেট করা হচ্ছে। অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন...", "Authenticating your user ID for your security. Please wait a few seconds..."],
+    ["Sn777 লাইভ সাপোর্ট", "Sn777 Live Support"],
+    ["অনলাইন • লাইভ সাপোর্ট টিম", "Online • Live Support Team"],
+    ["সরাসরি টেলিগ্রাম অ্যাপে খুলুন", "Open directly in Telegram app"],
+    ["টেলিগ্রামে যান", "Go to Telegram"],
+    ["আজ", "Today"],
+    ["সাপোর্ট এজেন্ট", "Support Agent"],
+    ["এখন", "Now"],
+    ["সাপোর্ট প্রতিনিধি লিখছেন...", "Support agent is typing..."],
+    ["ছবি / স্ক্রিনশট পাঠান", "Send photo / screenshot"],
+    ["একটি মেসেজ লিখুন...", "Type a message..."],
+    ["মেসেজ পাঠান", "Send message"],
+    ["💬 টেলিগ্রাম লাইভ চ্যাট", "💬 Telegram Live Chat"],
+    ["💰 ডিপোজিট জমা হয়নি", "💰 Deposit Not Received"],
+    ["💸 উইথড্রল সমস্যা", "💸 Withdrawal Issue"],
+    ["📱 টেলিগ্রাম গ্রুপ", "📱 Telegram Group"],
+    ["নিরাপদ সংযোগ পরীক্ষা করা হচ্ছে...", "Checking secure connection..."],
+    ["কোনো ইন্টারনেট সংযোগ নেই!", "No Internet Connection!"],
+    ["আবার চেষ্টা করুন", "Try Again"],
+    ["জনপ্রিয় গেম", "Popular Games"],
+    ["পেমেন্ট মেথড", "Payment Method"],
+    ["কমিউনিটি ওয়েবসাইট", "Community Website"],
+    ["স্পন্সর", "Sponsors"],
+    ["ব্র্যান্ড অ্যাম্বাসেডর", "Brand Ambassador"],
+    ["মেইন স্পন্সর · ২০২৩", "Main Sponsor · 2023"],
+    ["টাইটেল স্পন্সর · ২০২৩ - ২০২৪", "Title Sponsor · 2023 - 2024"],
+    ["টাইটেল স্পন্সর · ২০২৩", "Title Sponsor · 2023"],
+    ["মেইন স্পন্সর · ২০২৪", "Main Sponsor · 2024"],
+    ["অফিশিয়াল মেইন পার্টনার · ২০২৫", "Official Main Partner · 2025"],
+    ["ভারতীয় ক্রিকেট কিংবদন্তি", "Indian Cricket Legend"],
+    ["বাংলা সিনেমার হৃদয়", "Heart of Bengali Cinema"],
+    ["ঢালিউড স্টার", "Dhallywood Star"],
+    ["ভারতীয় ফিনিশার", "Indian Finisher"],
+    ["বাংলার বিউটি কুইন", "Bengali Beauty Queen"],
+    ["মেইন স্পন্সর · ২০২৬ - ২০২৭", "Main Sponsor · 2026 - 2027"],
+    ["টাইটেল স্পন্সর · ২০২৬ - ২০২৭", "Title Sponsor · 2026 - 2027"],
+    ["অফিশিয়াল মেইন পার্টনার · ২০২৬ - ২০২৭", "Official Main Partner · 2026 - 2027"],
+    ["২০২৬ - ২০২৭", "2026 - 2027"],
+    ["মেইন স্পন্সর · ২০২৭", "Main Sponsor · 2027"],
+    ["টাইটেল স্পন্সর · ২০২৭", "Title Sponsor · 2027"],
+    ["অফিশিয়াল মেইন পার্টনার · ২০২৭", "Official Main Partner · 2027"],
+    ["২০২৭", "2027"],
+    ["২০২৩ - ২০২৪", "2023 - 2024"],
+    ["২০২৩ - বর্তমান", "2023 - Present"],
+    ["© ২০২৭ sn777.site কপিরাইট। সমস্ত অধিকার সংরক্ষিত", "© 2027 sn777.site Copyright. All Rights Reserved"]
+  ];
+
+  // Language buttons must never be rewritten
+  var _snSkipSet = { "বাংলা": true, "English": true };
+
+  // Proper Bengali digits 0..9
+  var _bnDigitArr = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+  function toAsciiDigits(str) {
+    return String(str).replace(/[০-৯]/g, function(ch) {
+      var i = _bnDigitArr.indexOf(ch);
+      return i !== -1 ? String(i) : ch;
+    });
+  }
+
+  function buildMap(lang) {
+    var map = {};
+    var idx = (lang === "en" ? 1 : 0);
+    for (var i = 0; i < _snEntries.length; i++) {
+      var e = _snEntries[i];
+      var target = e[idx] || e[0];
+      if (!target) continue;
+      if (e[0]) map[e[0]] = target;
+      if (e[1]) map[e[1]] = target;
+      if (e[2]) {
+        for (var j = 0; j < e[2].length; j++) {
+          if (e[2][j]) map[e[2][j]] = target;
+        }
+      }
+    }
+    return map;
+  }
+
+  var _snMaps = {
+    bn: buildMap("bn"),
+    en: buildMap("en")
+  };
+
+  function normalizeLang(l) {
+    return l === "en" ? "en" : "bn";
+  }
+
+  function translatePatterns(trimmed, lang) {
+    var m;
+    // "হোল্ডার: NAME"
+    if ((m = trimmed.match(/^হোল্ডার:\s*(.+)$/))) {
+      return (lang === "en" ? "Holder: " : "হোল্ডার: ") + m[1];
+    }
+    // "সীমা: ৳..."
+    if ((m = trimmed.match(/^সীমা:\s*(.+)$/))) {
+      var lim = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Limit: " : "সীমা: ") + lim;
+    }
+    // "100% বোনাস"
+    if ((m = trimmed.match(/^(.+)\s+বোনাস$/))) {
+      return m[1] + (lang === "en" ? " Bonus" : " বোনাস");
+    }
+    // "পাবেন ৳..."
+    if ((m = trimmed.match(/^পাবেন\s+৳(.+)$/))) {
+      var amt = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Get ৳" : "পাবেন ৳") + amt;
+    }
+    // "রেজিস্ট্রেশন: ..."
+    if ((m = trimmed.match(/^রেজিস্ট্রেশন:\s*(.+)$/))) {
+      var dt = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Registered: " : "রেজিস্ট্রেশন: ") + dt;
+    }
+    // "দিন ১" .. "দিন ৭"
+    if ((m = trimmed.match(/^দিন\s+([০-৯0-9]+)$/))) {
+      var dNum = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Day " : "দিন ") + dNum;
+    }
+    // "2/৭ দিন"
+    if ((m = trimmed.match(/^([০-৯0-9]+)\/([০-৯0-9]+)\s*দিন$/))) {
+      var a = toAsciiDigits(m[1]), b = toAsciiDigits(m[2]);
+      if (lang === "en") return a + "/" + b + " Days";
+      return m[0];
+    }
+    // "আজকের চেক-ইন সম্পন্ন (..."
+    if ((m = trimmed.match(/^আজকের চেক-ইন সম্পন্ন\s*\((.+)\)$/))) {
+      var inner = (lang === "bn") ? m[1] : toAsciiDigits(m[1]).replace(/দিন/g, "days");
+      if (lang === "en") return "Today's check-in complete (" + inner + ")";
+      return m[0];
+    }
+    // "আজকের চেক-ইন সংগ্রহ করুন (+৳৫০)"
+    if ((m = trimmed.match(/^আজকের চেক-ইন সংগ্রহ করুন\s*\(\+৳([০-৯0-9]+)\)$/))) {
+      var rw = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      if (lang === "en") return "Claim Today's Check-in (+৳" + rw + ")";
+      return m[0];
+    }
+    // Bet Records stats
+    if ((m = trimmed.match(/^মোট বাজি\s*\(([০-৯0-9]+)\)$/))) {
+      var c = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Total Bets (" : "মোট বাজি (") + c + ")";
+    }
+    if ((m = trimmed.match(/^সব\s*\(([০-৯0-9]+)\)$/))) {
+      var c2 = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "All (" : "সব (") + c2 + ")";
+    }
+    if ((m = trimmed.match(/^(?:জয়|জয়)\s*\(([০-৯0-9]+)\)$/))) {
+      var c3 = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Won (" : "জয় (") + c3 + ")";
+    }
+    if ((m = trimmed.match(/^(?:পরাজয়|পরাজয়)\s*\(([০-৯0-9]+)\)$/))) {
+      var c4 = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Lost (" : "পরাজয় (") + c4 + ")";
+    }
+    // Referrals & earnings
+    if ((m = trimmed.match(/^মোট রেফার:\s*(.+)\s*জন$/))) {
+      var rc = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Total Referrals: " : "মোট রেফার: ") + rc + (lang === "bn" ? " জন" : "");
+    }
+    if ((m = trimmed.match(/^(?:আয়|আয়):\s*৳(.+)$/))) {
+      var ea = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Earnings: ৳" : "আয়: ৳") + ea;
+    }
+    if ((m = trimmed.match(/^(?:রেফারেল আয়|রেফারেল আয়):\s*৳(.+)$/))) {
+      var rea = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Referral Earnings: ৳" : "রেফারেল আয়: ৳") + rea;
+    }
+    // Bonus wallet & VIP
+    if ((m = trimmed.match(/^উপলব্ধ পরিমাণ:\s*৳(.+)$/))) {
+      var av = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Available Amount: ৳" : "উপলব্ধ পরিমাণ: ৳") + av;
+    }
+    if ((m = trimmed.match(/^ন্যূনতম VP প্রয়োজন:\s*(.+)$/))) {
+      var vp = (lang === "bn") ? m[1] : toAsciiDigits(m[1]);
+      return (lang === "en" ? "Minimum VP Required: " : "ন্যূনতম VP প্রয়োজন: ") + vp;
+    }
+    // Inbox transaction title
+    if ((m = trimmed.match(/^(ডিপোজিট|উইথড্র)\s*•\s*৳(.+)$/))) {
+      var label = m[1] === "ডিপোজিট"
+        ? (lang === "en" ? "Deposit" : "ডিপোজিট")
+        : (lang === "en" ? "Withdraw" : "উইথড্র");
+      return label + " • ৳" + ((lang === "bn") ? m[2] : toAsciiDigits(m[2]));
+    }
+    // Method & Amount in Success Modal
+    if ((m = trimmed.match(/^মেথড:\s*(.*)$/))) {
+      return (lang === "en" ? "Method: " : "মেথড: ") + m[1];
+    }
+    if ((m = trimmed.match(/^পরিমাণ:\s*(.*)$/))) {
+      return (lang === "en" ? "Amount: " : "পরিমাণ: ") + m[1];
+    }
+    // Pure Bengali numerals or currency ranges
+    if (lang !== "bn" && /[০-৯]/.test(trimmed)) {
+      return toAsciiDigits(trimmed);
+    }
+    return null;
+  }
+
+  window.snTranslateStr = function(raw, targetLang) {
+    if (!raw || typeof raw !== "string") return raw;
+    var lang = normalizeLang(targetLang || window.__snCurrentLang || (function() { try { return localStorage.getItem("sn777_lang"); } catch(e) { return null; } })());
+    var trimmed = raw.trim();
+    if (!trimmed || _snSkipSet[trimmed]) return raw;
+    var map = _snMaps[lang] || _snMaps.bn;
+    var rep = null;
+    if (Object.prototype.hasOwnProperty.call(map, trimmed)) {
+      rep = map[trimmed];
+    } else {
+      rep = translatePatterns(trimmed, lang);
+    }
+    if (rep === null || rep === undefined) return raw;
+    return raw.replace(trimmed, rep);
+  };
+
+  var _origTextMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var _lastWrittenTextMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var _origAttrMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var _lastWrittenAttrMap = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var _snIsApplying = false;
+  var _snPendingRaf = null;
+  var _TRANSLATED_ATTRS = ["placeholder", "title", "aria-label"];
+
+  window.snApplyDomLang = function(targetLang) {
+    var lang = normalizeLang(targetLang || (function() { try { return localStorage.getItem("sn777_lang"); } catch(e) { return null; } })());
+    window.__snCurrentLang = lang;
+    try {
+      localStorage.setItem("sn777_lang", lang);
+      document.documentElement.lang = (lang === "en" ? "en" : "bn");
+    } catch(e) {}
+
+    if (_snIsApplying || !document.body) return;
+    _snIsApplying = true;
+    try {
+      var walkNodes = function(node) {
+        if (!node) return;
+        if (node.nodeType === 3) {
+          var curVal = node.nodeValue;
+          if (!curVal || !curVal.trim()) return;
+          var origVal;
+          if (_origTextMap && _lastWrittenTextMap) {
+            if (!_origTextMap.has(node) || _lastWrittenTextMap.get(node) !== curVal) {
+              origVal = curVal;
+              _origTextMap.set(node, origVal);
+            } else {
+              origVal = _origTextMap.get(node);
+            }
+          } else {
+            origVal = curVal;
+          }
+          var nextVal = window.snTranslateStr(origVal, lang);
+          if (nextVal !== curVal) {
+            node.nodeValue = nextVal;
+          }
+          if (_lastWrittenTextMap) _lastWrittenTextMap.set(node, nextVal);
+        } else if (node.nodeType === 1) {
+          var tag = node.tagName;
+          if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEXTAREA") return;
+
+          // Translate placeholder, title, aria-label attributes losslessly
+          for (var ai = 0; ai < _TRANSLATED_ATTRS.length; ai++) {
+            var attr = _TRANSLATED_ATTRS[ai];
+            if (node.hasAttribute && node.hasAttribute(attr)) {
+              var curAttr = node.getAttribute(attr);
+              if (curAttr && curAttr.trim()) {
+                var origObj = _origAttrMap ? (_origAttrMap.get(node) || {}) : {};
+                var lastObj = _lastWrittenAttrMap ? (_lastWrittenAttrMap.get(node) || {}) : {};
+                var origAttr;
+                if (!(attr in origObj) || lastObj[attr] !== curAttr) {
+                  origAttr = curAttr;
+                  origObj[attr] = origAttr;
+                  if (_origAttrMap) _origAttrMap.set(node, origObj);
+                } else {
+                  origAttr = origObj[attr];
+                }
+                var nextAttr = window.snTranslateStr(origAttr, lang);
+                if (nextAttr !== curAttr) {
+                  node.setAttribute(attr, nextAttr);
+                }
+                lastObj[attr] = nextAttr;
+                if (_lastWrittenAttrMap) _lastWrittenAttrMap.set(node, lastObj);
+              }
+            }
+          }
+
+          var c = node.firstChild;
+          while (c) {
+            walkNodes(c);
+            c = c.nextSibling;
+          }
+        }
+      };
+
+      walkNodes(document.body);
+    } finally {
+      _snIsApplying = false;
+    }
+  };
+
+  function scheduleApply() {
+    if (_snIsApplying) return;
+    if (_snPendingRaf) return;
+    var raf = window.requestAnimationFrame || function(fn) { return setTimeout(fn, 16); };
+    _snPendingRaf = raf(function() {
+      _snPendingRaf = null;
+      var curLang = "bn";
+      try { curLang = localStorage.getItem("sn777_lang") || window.__snCurrentLang || "bn"; } catch(e) {}
+      if (window.snApplyDomLang) window.snApplyDomLang(curLang);
+    });
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function() {
+        window.snApplyDomLang();
+      });
+    } else {
+      setTimeout(function() { window.snApplyDomLang(); }, 50);
+    }
+
+    try {
+      var observer = new MutationObserver(function(muts) {
+        if (_snIsApplying) return;
+        scheduleApply();
+      });
+      var startObs = function() {
+        if (document.body) {
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        }
+      };
+      if (document.body) {
+        startObs();
+      } else {
+        document.addEventListener("DOMContentLoaded", startObs);
+      }
+    } catch(e) {}
+  }
+})();
+</script>
+
+</head>
+  <body>
+    <div id="root"></div>
+
+    <!-- PWA Install Modal Triggered via Header Apps Download -->
+
+    <!-- Native Style Install App Modal (Exact Replica of User Screenshot) -->
+    <div id="sn777-install-guide-modal" style="display: none; position: fixed; inset: 0; z-index: 999999; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 20px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+      <div style="background: #ffffff; border-radius: 28px; width: 100%; max-width: 325px; padding: 24px 22px 20px 22px; position: relative; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4); text-align: left; animation: snFadeIn 0.2s ease-out;">
+        <h3 style="font-size: 20px; font-weight: 600; color: #1e293b; margin: 0 0 16px 0; letter-spacing: -0.2px;">Install App</h3>
+        
+        <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 16px;">
+          <div style="width: 54px; height: 54px; flex-shrink: 0; border-radius: 14px; overflow: hidden; background: #0b1528; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.12);">
+            <img src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgb5oKSfVei2lIiOLewTPVVES1KI5VX0lLd5hyphenhyphenwXImIDb3lGmEHj2B-BAagrvZ00scvGmVQinhv1YvWxLNRpPkMSSw-XSgKU1lyTOSJMPWwEKuo5K7WeRaDsF0IdA2fqvjNPpy0J3BKi9L9yxY3OQfaZRS_OARVdHBnN0VGExMn77dxLwxPCPNn-gTqvp_H/s192/Gallery_1783869640543.png" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover;" alt="App Icon">
+          </div>
+          <div style="display: flex; flex-direction: column;">
+            <span style="font-size: 17px; font-weight: 800; color: #0f172a; line-height: 1.2;">Sn777.site ওয়েব অ্যাপ</span>
+            <div style="display: flex; gap: 2px; color: #ef4444; font-size: 12px; margin-top: 2px;">★★★★★</div>
+            <span style="font-size: 12px; color: #64748b; margin-top: 2px; font-weight: 600;">অফিসিয়াল ওয়েব অ্যাপ</span>
+          </div>
+        </div>
+
+        <div style="background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; font-size: 13px; color: #334155; line-height: 1.45; margin-bottom: 18px;">
+          <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+            <span>📲</span> ফোনে শর্টকাট অ্যাপ বানাতে:
+          </div>
+          ১. নিচের <strong>"Install"</strong> বাটনে চাপ দিন।<br/>
+          ২. অথবা ক্রোম ব্রাউজারের উপরে <strong>(⋮)</strong> মেনু থেকে <strong>"Install app"</strong> চাপুন।
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px;">
+          <button onclick="closeInstallGuideModal()" style="padding: 10px 18px; background: transparent; border: none; font-size: 14.5px; font-weight: 600; color: #64748b; cursor: pointer; border-radius: 20px;">Cancel</button>
+          <button onclick="triggerActualInstall()" style="padding: 10px 24px; background: #2563eb; color: #ffffff; border: none; font-size: 14.5px; font-weight: 700; cursor: pointer; border-radius: 20px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);">Install</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Register Service Worker & Self-Heal Caches
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function() {
+          navigator.serviceWorker.register('/sw.js?v=1795612000000', { scope: '/' })
+            .then(function(reg) {
+              if (reg && typeof reg.update === 'function') {
+                reg.update().catch(function() {});
+              }
+            })
+            .catch(function(err) { console.warn('SW registration error:', err); });
+        });
+      }
+      try {
+        var APP_VER = "20261126_autopay_v142";
+        if (localStorage.getItem("sn777_app_ver") !== APP_VER) {
+          localStorage.setItem("sn777_app_ver", APP_VER);
+          if ('caches' in window) {
+            caches.keys().then(function(keys) {
+              keys.forEach(function(k) {
+                if (!k.startsWith("sn777-v133")) caches.delete(k);
+              });
+            });
+          }
+        }
+      } catch(e) {}
+
+      var deferredPwaPrompt = null;
+      window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        deferredPwaPrompt = e;
+        var bar = document.getElementById('sn777-app-install-bar');
+        if (bar) bar.style.display = 'flex';
+      });
+
+      window.addEventListener('appinstalled', function() {
+        var bar = document.getElementById('sn777-app-install-bar');
+        if (bar) bar.style.display = 'none';
+        deferredPwaPrompt = null;
+        closeInstallGuideModal();
+      });
+
+      window.handleAppInstallAction = function() {
+        if (deferredPwaPrompt) {
+          try {
+            deferredPwaPrompt.prompt();
+            deferredPwaPrompt.userChoice.then(function(choiceResult) {
+              if (choiceResult && choiceResult.outcome === 'accepted') {
+                var bar = document.getElementById('sn777-app-install-bar');
+                if (bar) bar.style.display = 'none';
+              }
+              deferredPwaPrompt = null;
+            }).catch(function() {
+              showInstallGuideModal();
+            });
+          } catch(err) {
+            showInstallGuideModal();
+          }
+        } else {
+          showInstallGuideModal();
+        }
+      };
+
+      window.triggerActualInstall = function() {
+        if (deferredPwaPrompt) {
+          try {
+            deferredPwaPrompt.prompt();
+            deferredPwaPrompt.userChoice.then(function(choiceResult) {
+              if (choiceResult && choiceResult.outcome === 'accepted') {
+                var bar = document.getElementById('sn777-app-install-bar');
+                if (bar) bar.style.display = 'none';
+              }
+              deferredPwaPrompt = null;
+              closeInstallGuideModal();
+            }).catch(function() {
+              closeInstallGuideModal();
+            });
+          } catch(e) {
+            closeInstallGuideModal();
+          }
+        } else {
+          closeInstallGuideModal();
+          var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+          var _curL = (window.__snCurrentLang || localStorage.getItem("sn777_lang") || "bn");
+          if (isIOS) {
+            alert(_curL === "en" ? "On iOS/Safari, tap the Share (📤) icon below and choose 'Add to Home Screen'." : "iOS/Safari তে শর্টকাট অ্যাপ বানাতে নিচে Share (📤) আইকনে চাপ দিয়ে 'Add to Home Screen' চাপুন।");
+          } else {
+            alert(_curL === "en" ? "Tap the 3-dot (⋮) menu at the top right of Chrome and select 'Install app' or 'Add to Home screen'." : "গুগল ক্রোম ব্রাউজারের উপরে ডানদিকের ৩-ডট (⋮) মেনুতে চাপ দিয়ে 'Install app' বা 'Add to Home screen' চাপুন, তাহলে সরাসরি ফোনের হোমস্ক্রিনে অ্যাপটি চলে আসবে।");
+          }
+        }
+      };
+
+      window.showInstallGuideModal = function() {
+        var m = document.getElementById('sn777-install-guide-modal');
+        if (m) m.style.display = 'flex';
+      };
+
+      window.closeInstallGuideModal = function() {
+        var m = document.getElementById('sn777-install-guide-modal');
+        if (m) m.style.display = 'none';
+      };
+
+      // Global delegation so clicking "Apps Download" in header always opens the install modal
+      document.addEventListener('click', function(e) {
+        var el = e.target;
+        if (!el) return;
+        var btn = el.closest ? el.closest('button') : null;
+        if (btn) {
+          var t = (btn.textContent || btn.innerText || "").trim();
+          if (t.includes("Apps Download") || t.includes("অ্যাপ ডাউনলোড") || t.includes("অ্যাপ ইনস্টল") || t.includes("INSTALL APP")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (window.showInstallGuideModal) {
+              window.showInstallGuideModal();
+            }
+          }
+        }
+      }, true);
+    </script>
+  
+
+<!-- Deposit Notification Single-View & Dismissal Guard -->
+<script type="text/javascript">
+(function() {
+  document.addEventListener("click", function(e) {
+    var target = e.target;
+    if (!target) return;
+    var txt = (target.textContent || target.innerText || "").trim();
+    var isOkBtn = txt === "ঠিক আছে" || (target.closest && target.closest("button") && (target.closest("button").textContent || "").includes("ঠিক আছে"));
+    if (isOkBtn) {
+      try {
+        var dismissed = JSON.parse(localStorage.getItem("sn777_dismissed_deposits") || "{}");
+        if (window.__sn777_last_notified_order) {
+          dismissed[window.__sn777_last_notified_order] = true;
+          fetch("/api/dismiss-deposit-notification", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ order_no: window.__sn777_last_notified_order })
+          }).catch(function() {});
+        }
+        var cur = localStorage.getItem("sn777_last_deposit_order") || localStorage.getItem("sn777_last_created_order");
+        if (cur) dismissed[cur] = true;
+        dismissed["ORD1791354325552"] = true;
+        localStorage.setItem("sn777_dismissed_deposits", JSON.stringify(dismissed));
+      } catch(err) {}
+    }
+  }, true);
+})();
+</script>
+
+<!-- Sn777 Official Telegram Live Chat Widget -->
+<style id="sn777-telegram-chat-styles">
+  .sn-side-dock {
+    position: fixed;
+    top: 50%;
+    right: 10px;
+    transform: translateY(-50%);
+    z-index: 99999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    user-select: none;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (min-width: 768px) {
+    .sn-side-dock {
+      right: 16px;
+      gap: 10px;
+    }
+  }
+  .sn-tg-float-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+    gap: 0;
+  }
+  .sn-tg-float-btn:hover {
+    transform: scale(1.08);
+    filter: brightness(1.06);
+  }
+  .sn-tg-float-btn:active {
+    transform: scale(0.95);
+  }
+  .sn-side-social-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .sn-side-social-btn {
+    width: 45px;
+    height: 45px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    position: relative;
+    text-decoration: none;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  }
+  @media (min-width: 768px) {
+    .sn-side-social-btn {
+      width: 48px;
+      height: 48px;
+    }
+  }
+  .sn-side-social-btn:hover {
+    transform: scale(1.15) translateX(-2px);
+    border-color: #ffffff;
+  }
+  .sn-side-social-btn:active {
+    transform: scale(0.92);
+  }
+  .sn-side-social-tg {
+    background: linear-gradient(135deg, #0088cc 0%, #24a1de 100%);
+    box-shadow: 0 4px 14px rgba(0, 136, 204, 0.5);
+  }
+  .sn-side-social-tg:hover {
+    box-shadow: 0 6px 22px rgba(0, 136, 204, 0.85);
+  }
+  .sn-side-social-wa {
+    background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+    box-shadow: 0 4px 14px rgba(37, 211, 102, 0.5);
+  }
+  .sn-side-social-wa:hover {
+    box-shadow: 0 6px 22px rgba(37, 211, 102, 0.85);
+  }
+  .sn-side-social-fb {
+    background: linear-gradient(135deg, #1877F2 0%, #0d65d9 100%);
+    box-shadow: 0 4px 14px rgba(24, 119, 242, 0.5);
+  }
+  .sn-side-social-fb:hover {
+    box-shadow: 0 6px 22px rgba(24, 119, 242, 0.85);
+  }
+  .sn-side-tooltip {
+    position: absolute;
+    right: 56px;
+    top: 50%;
+    transform: translateY(-50%) translateX(10px);
+    background: rgba(15, 23, 42, 0.95);
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+  .sn-side-social-btn:hover .sn-side-tooltip {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+  .sn-tg-circle {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0b1329 0%, #1e293b 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 25px rgba(0, 136, 204, 0.55), 0 0 15px rgba(251, 191, 36, 0.45), inset 0 2px 4px rgba(255, 255, 255, 0.4);
+    border: 2px solid #fbbf24;
+    position: relative;
+    animation: snTgPulse 2.2s infinite;
+    overflow: hidden;
+  }
+  .sn-tg-logo-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
+    pointer-events: none;
+  }
+  @keyframes snTgPulse {
+    0% { box-shadow: 0 0 0 0 rgba(0, 136, 204, 0.75), 0 8px 25px rgba(0, 136, 204, 0.55); }
+    70% { box-shadow: 0 0 0 14px rgba(0, 136, 204, 0), 0 8px 25px rgba(0, 136, 204, 0.55); }
+    100% { box-shadow: 0 0 0 0 rgba(0, 136, 204, 0), 0 8px 25px rgba(0, 136, 204, 0.55); }
+  }
+  .sn-tg-online-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #10b981;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 0 10px #10b981;
+  }
+  .sn-tg-unread-badge {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 900;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(239, 68, 68, 0.5);
+    padding: 0 4px;
+  }
+  .sn-tg-pill-label {
+    background: linear-gradient(135deg, #0088cc 0%, #24a1de 100%);
+    color: #ffffff;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 10px;
+    margin-top: -8px;
+    z-index: 2;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 3px 8px rgba(0, 136, 204, 0.4);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 3.5px;
+    letter-spacing: 0.1px;
+    line-height: 1.2;
+  }
+  .sn-tg-pill-dot {
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: #4ade80;
+    animation: snBlink 1.5s infinite;
+  }
+  @keyframes snBlink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Chat Window Styling */
+  .sn-tg-chat-window {
+    position: fixed;
+    top: 50%;
+    right: 20px;
+    transform: translateY(-50%);
+    width: 380px;
+    height: 600px;
+    max-height: calc(100vh - 40px);
+    background: #0e1621;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 20px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 1px 1px rgba(0, 136, 204, 0.2);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 100000;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    animation: snModalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (max-width: 640px) {
+    .sn-tg-chat-window {
+      bottom: 0 !important;
+      right: 0 !important;
+      top: 0 !important;
+      left: 0 !important;
+      transform: none !important;
+      width: 100% !important;
+      height: 100% !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      border-radius: 0 !important;
+      border: none !important;
+    }
+  }
+  @keyframes snModalPop {
+    from { opacity: 0; transform: translateY(-50%) scale(0.92); }
+    to { opacity: 1; transform: translateY(-50%) scale(1); }
+  }
+  @media (max-width: 640px) {
+    @keyframes snModalPop {
+      from { opacity: 0; transform: scale(0.96); }
+      to { opacity: 1; transform: scale(1); }
+    }
+  }
+
+  /* Chat Header */
+  .sn-tg-header {
+    background: linear-gradient(135deg, #17212b 0%, #0e1621 100%);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #242f3d;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  }
+  .sn-tg-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sn-tg-avatar-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0088cc, #24a1de);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    border: 1.5px solid rgba(255, 255, 255, 0.4);
+    box-shadow: 0 2px 10px rgba(0, 136, 204, 0.3);
+  }
+  .sn-tg-info-title {
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sn-tg-verified-icon {
+    color: #24a1de;
+    display: inline-flex;
+  }
+  .sn-tg-info-sub {
+    color: #4ade80;
+    font-size: 11px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .sn-tg-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sn-tg-open-app-btn {
+    background: rgba(0, 136, 204, 0.15);
+    border: 1px solid rgba(0, 136, 204, 0.4);
+    color: #24a1de;
+    padding: 5px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none;
+  }
+  .sn-tg-open-app-btn:hover {
+    background: #0088cc;
+    color: #ffffff;
+  }
+  .sn-tg-close-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    color: #9ca3af;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+    transition: all 0.2s;
+  }
+  .sn-tg-close-btn:hover {
+    background: rgba(239, 68, 68, 0.2);
+    color: #ef4444;
+  }
+
+  /* User Info Status Strip */
+  .sn-tg-user-bar {
+    background: #17212b;
+    padding: 6px 14px;
+    font-size: 11px;
+    color: #8da4be;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .sn-tg-user-bar span b {
+    color: #ffffff;
+  }
+
+  /* Chat Messages Body */
+  .sn-tg-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background-color: #0e1621;
+    background-image: radial-gradient(rgba(36, 161, 222, 0.04) 1px, transparent 1px);
+    background-size: 16px 16px;
+    scroll-behavior: smooth;
+  }
+  .sn-tg-body::-webkit-scrollbar {
+    width: 4px;
+  }
+  .sn-tg-body::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 4px;
+  }
+
+  /* Date badge */
+  .sn-tg-date-badge {
+    align-self: center;
+    background: rgba(0, 0, 0, 0.35);
+    color: #8da4be;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 12px;
+    border-radius: 10px;
+    letter-spacing: 0.5px;
+    margin: 4px 0;
+  }
+
+  /* Message bubbles */
+  .sn-tg-bubble-wrap {
+    display: flex;
+    flex-direction: column;
+    max-width: 82%;
+  }
+  .sn-tg-bubble-wrap.admin {
+    align-self: flex-start;
+  }
+  .sn-tg-bubble-wrap.user {
+    align-self: flex-end;
+  }
+
+  .sn-tg-bubble {
+    padding: 10px 14px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    position: relative;
+    word-break: break-word;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+  }
+  .sn-tg-bubble-wrap.admin .sn-tg-bubble {
+    background: #182533;
+    color: #f1f5f9;
+    border-bottom-left-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .sn-tg-bubble-wrap.user .sn-tg-bubble {
+    background: linear-gradient(135deg, #2b5278 0%, #1e3c5d 100%);
+    color: #ffffff;
+    border-bottom-right-radius: 4px;
+    border: 1px solid rgba(36, 161, 222, 0.3);
+  }
+
+  .sn-tg-bubble img {
+    max-width: 100%;
+    border-radius: 10px;
+    margin-top: 4px;
+    display: block;
+    cursor: pointer;
+  }
+
+  .sn-tg-bubble-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.6);
+    margin-top: 4px;
+  }
+  .sn-tg-check {
+    color: #4ade80;
+    font-size: 11px;
+  }
+
+  /* Quick Suggestion Chips */
+  .sn-tg-quick-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .sn-tg-chip {
+    background: rgba(36, 161, 222, 0.12);
+    border: 1px solid rgba(36, 161, 222, 0.35);
+    color: #64b5f6;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+  }
+  .sn-tg-chip:hover {
+    background: #24a1de;
+    color: #ffffff;
+    border-color: #24a1de;
+  }
+
+  /* Typing indicator */
+  .sn-tg-typing {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #8da4be;
+    align-self: flex-start;
+    padding: 4px 8px;
+  }
+  .sn-tg-typing-dots {
+    display: flex;
+    gap: 3px;
+  }
+  .sn-tg-typing-dots span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #24a1de;
+    animation: snDotBounce 1.2s infinite ease-in-out;
+  }
+  .sn-tg-typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .sn-tg-typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes snDotBounce {
+    0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+    40% { transform: translateY(-4px); opacity: 1; }
+  }
+
+  /* Chat Input Footer */
+  .sn-tg-footer {
+    background: #17212b;
+    padding: 10px 12px;
+    border-top: 1px solid #242f3d;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sn-tg-input-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sn-tg-attach-btn {
+    background: transparent;
+    border: none;
+    color: #8da4be;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+  .sn-tg-attach-btn:hover {
+    color: #24a1de;
+    background: rgba(36, 161, 222, 0.1);
+  }
+  .sn-tg-input {
+    flex: 1;
+    background: #0e1621;
+    border: 1px solid #242f3d;
+    border-radius: 20px;
+    padding: 9px 14px;
+    color: #ffffff;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .sn-tg-input:focus {
+    border-color: #24a1de;
+  }
+  .sn-tg-input::placeholder {
+    color: #64748b;
+  }
+  .sn-tg-send-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0088cc, #24a1de);
+    border: none;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 136, 204, 0.4);
+    transition: transform 0.15s;
+    flex-shrink: 0;
+  }
+  .sn-tg-send-btn:hover {
+    transform: scale(1.05);
+  }
+  .sn-tg-send-btn:active {
+    transform: scale(0.92);
+  }
+
+  .sn-tg-bottom-note {
+    font-size: 10.5px;
+    color: #64748b;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .sn-tg-bottom-note a {
+    color: #24a1de;
+    text-decoration: underline;
+    font-weight: 700;
+  }
+</style>
+
+<!-- Side Contact Dock (Live Chat + Telegram + WhatsApp + Facebook) -->
+<div class="sn-side-dock">
+  <!-- Live Chat Trigger -->
+  <div id="snTgFloatBtn" class="sn-tg-float-btn" onclick="toggleSnTgChat()" title="লাইভ চ্যাট">
+    <div class="sn-tg-circle">
+      <!-- 3D Ultra-Luxurious Live Chat Casino Logo -->
+      <img src="/assets/live_chat_logo.webp" alt="Live Chat" decoding="async" loading="eager" class="sn-tg-logo-img" />
+      <div class="sn-tg-online-dot"></div>
+      <div id="snTgUnreadBadge" class="sn-tg-unread-badge">1</div>
+    </div>
+    <div class="sn-tg-pill-label">
+      <div class="sn-tg-pill-dot"></div>
+      <span>লাইভ চ্যাট</span>
+    </div>
+  </div>
+
+  <!-- Social Icons Column -->
+  <div class="sn-side-social-list">
+    <!-- Telegram -->
+    <a href="https://t.me/sn777top" target="_blank" rel="noopener noreferrer" class="sn-side-social-btn sn-side-social-tg" title="টেলিগ্রাম চ্যানেল ও সাপোর্ট">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="#ffffff" style="transform: translate(-0.5px, 0.5px);">
+        <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
+      </svg>
+      <span class="sn-side-tooltip">টেলিগ্রাম</span>
+    </a>
+
+    <!-- WhatsApp -->
+    <a href="https://t.me/sn777top" target="_blank" rel="noopener noreferrer" class="sn-side-social-btn sn-side-social-wa" title="হোয়াটসঅ্যাপ সাপোর্ট">
+      <svg viewBox="0 0 24 24" width="25" height="25" fill="#ffffff">
+        <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2zm.01 1.67c2.2 0 4.26.86 5.82 2.41a8.16 8.16 0 0 1 2.41 5.83c0 4.54-3.7 8.24-8.24 8.24-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.188 8.188 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24zm4.52 11.64c-.25-.13-1.47-.72-1.7-.81-.23-.08-.39-.13-.56.13-.17.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.13-1.07-.39-2.03-1.25-.75-.67-1.26-1.5-1.41-1.75-.14-.25-.02-.39.11-.51.11-.11.25-.29.37-.44.13-.14.17-.25.25-.42.08-.17.04-.31-.02-.44-.06-.13-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.47c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1 0 1.24.9 2.44 1.03 2.61.13.17 1.78 2.72 4.31 3.81.6.26 1.07.41 1.44.53.61.19 1.16.17 1.6.1.49-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.15-1.18-.06-.11-.23-.17-.48-.29z"/>
+      </svg>
+      <span class="sn-side-tooltip">হোয়াটসঅ্যাপ</span>
+    </a>
+
+    <!-- Facebook -->
+    <a href="https://t.me/sn777top" target="_blank" rel="noopener noreferrer" class="sn-side-social-btn sn-side-social-fb" title="ফেসবুক পেজ">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="#ffffff">
+        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+      </svg>
+      <span class="sn-side-tooltip">ফেসবুক</span>
+    </a>
+  </div>
+</div>
+
+<!-- Telegram Live Chat Messenger Modal -->
+<div id="snTgChatWindow" class="sn-tg-chat-window">
+  <!-- Header -->
+  <div class="sn-tg-header">
+    <div class="sn-tg-header-left">
+      <div class="sn-tg-avatar-box">
+        <img src="/assets/live_chat_logo.webp" alt="Sn777 Support" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" />
+        <div class="sn-tg-online-dot" style="width: 10px; height: 10px; top: 0; right: 0;"></div>
+      </div>
+      <div>
+        <div class="sn-tg-info-title">
+          <span>Sn777 লাইভ সাপোর্ট</span>
+          <span class="sn-tg-verified-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+          </span>
+        </div>
+        <div class="sn-tg-info-sub">
+          <span class="sn-tg-pill-dot"></span>
+          <span>অনলাইন • লাইভ সাপোর্ট টিম</span>
+        </div>
+      </div>
+    </div>
+    <div class="sn-tg-header-actions">
+      <a href="https://t.me/sn777top" target="_blank" rel="noopener noreferrer" class="sn-tg-open-app-btn" title="সরাসরি টেলিগ্রাম অ্যাপে খুলুন">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+        <span>টেলিগ্রামে যান</span>
+      </a>
+      <button class="sn-tg-close-btn" onclick="toggleSnTgChat()" title="বন্ধ করুন">✕</button>
+    </div>
+  </div>
+
+  <!-- User info strip -->
+  <div class="sn-tg-user-bar">
+    <span>ইউজার: <b id="snTgUserLabel">Guest</b></span>
+    <span>ব্যালেন্স: <b id="snTgBalanceLabel">৳0.00</b></span>
+  </div>
+
+  <!-- Chat Messages Stream -->
+  <div id="snTgMsgContainer" class="sn-tg-body">
+    <div class="sn-tg-date-badge">আজ</div>
+    
+    <!-- Welcome message from admin -->
+    <div class="sn-tg-bubble-wrap admin">
+      <div class="sn-tg-bubble">
+        আসসালামু আলাইকুম! 👋 Sn777 অফিসিয়াল লাইভ সাপোর্টে আপনাকে স্বাগতম।
+        <br><br>
+        আপনার ডিপোজিট, উইথড্র, বোনাস বা অ্যাকাউন্ট সংক্রান্ত যেকোনো সমস্যা হলে নিচে লিখুন অথবা দ্রুত উত্তরের জন্য আমাদের টেলিগ্রাম লাইভ চ্যাট যোগাযোগ করুন।
+        <div class="sn-tg-bubble-meta">
+          <span>সাপোর্ট এজেন্ট</span> • <span>এখন</span>
+        </div>
+      </div>
+      
+      <!-- Quick Chips -->
+      <div class="sn-tg-quick-chips">
+        <div class="sn-tg-chip" onclick="handleSnChipClick('💬 টেলিগ্রাম লাইভ চ্যাট')">💬 টেলিগ্রাম লাইভ চ্যাট</div>
+        <div class="sn-tg-chip" onclick="handleSnChipClick('💰 ডিপোজিট জমা হয়নি')">💰 ডিপোজিট জমা হয়নি</div>
+        <div class="sn-tg-chip" onclick="handleSnChipClick('💸 উইথড্রল সমস্যা')">💸 উইথড্রল সমস্যা</div>
+        <div class="sn-tg-chip" onclick="handleSnChipClick('📱 টেলিগ্রাম গ্রুপে যুক্ত হব')">📱 টেলিগ্রাম গ্রুপ</div>
+      </div>
+    </div>
+
+    <!-- Dynamic message container -->
+    <div id="snTgDynamicMessages" style="display:flex; flex-direction:column; gap:12px;"></div>
+
+    <!-- Typing Indicator -->
+    <div id="snTgTypingIndicator" class="sn-tg-typing">
+      <div class="sn-tg-typing-dots">
+        <span></span><span></span><span></span>
+      </div>
+      <span>সাপোর্ট প্রতিনিধি লিখছেন...</span>
+    </div>
+  </div>
+
+  <!-- Footer Input Area -->
+  <div class="sn-tg-footer">
+    <div class="sn-tg-input-row">
+      <input type="file" id="snTgFileInput" accept="image/*" style="display:none;" onchange="handleSnTgPhotoUpload(this)" />
+      <button class="sn-tg-attach-btn" onclick="document.getElementById('snTgFileInput').click()" title="ছবি / স্ক্রিনশট পাঠান">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+          <path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .83-.67 1.5-1.5 1.5s-1.5-.67-1.5-1.5V6H9v9.5a3 3 0 0 0 6 0V5a4 4 0 0 0-8 0v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/>
+        </svg>
+      </button>
+      <input type="text" id="snTgChatInput" class="sn-tg-input" placeholder="একটি মেসেজ লিখুন..." onkeypress="if(event.key==='Enter') sendSnTgMessage()" />
+      <button class="sn-tg-send-btn" onclick="sendSnTgMessage()" title="মেসেজ পাঠান">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="#ffffff" style="margin-left: 2px;">
+          <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+        </svg>
+      </button>
+    </div>
+    <div class="sn-tg-bottom-note">
+      <span>🔒 এন্ড-টু-এন্ড সুরক্ষিত লাইভ চ্যাট • সরাসরি কথা বলুন <a href="https://t.me/sn777top" target="_blank" rel="noopener noreferrer">@sn777top</a></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var deliveredReplyIds = new Set();
+  var pollInterval = null;
+
+  function getSnUserInfo() {
+    var name = "Guest";
+    var userId = "Guest_" + (sessionStorage.getItem("sn777_guest_id") || "");
+    var balance = "৳0.00";
+    var deposit = "৳0.00";
+
+    if (!sessionStorage.getItem("sn777_guest_id")) {
+      var rId = Math.floor(100000 + Math.random() * 900000);
+      sessionStorage.setItem("sn777_guest_id", String(rId));
+      userId = "Guest_" + rId;
+    }
+
+    try {
+      var profRaw = localStorage.getItem("sn777_cached_profile_full");
+      if (profRaw) {
+        var p = JSON.parse(profRaw);
+        if (p.username && p.username !== "ব্যবহারকারী") name = p.username;
+        else if (p.name && p.name !== "সম্পূর্ণ নাম") name = p.name;
+        if (p.uid || p.id || p.username) userId = p.username || p.uid || p.id;
+        if (p.balance !== undefined) balance = "৳" + Number(p.balance).toFixed(2);
+        if (p.totalDeposited !== undefined) deposit = "৳" + Number(p.totalDeposited).toFixed(2);
+      }
+    } catch(e) {}
+
+    try {
+      var un = localStorage.getItem("sn777_username");
+      if (un && un !== "ব্যবহারকারী" && un !== "suya120" && un !== "User") {
+        name = un;
+        if (userId.startsWith("Guest_")) userId = un;
+      }
+    } catch(e) {}
+
+    try {
+      var visRaw = localStorage.getItem("sn777_cached_visitor");
+      if (visRaw) {
+        var v = JSON.parse(visRaw);
+        if (v.username && v.username !== "ব্যবহারকারী") {
+          name = v.username;
+          if (userId.startsWith("Guest_")) userId = v.username;
+        }
+      }
+    } catch(e) {}
+
+    return { name: name, userId: userId, balance: balance, deposit: deposit };
+  }
+
+  function updateUserInfoStrip() {
+    try {
+      var u = getSnUserInfo();
+      var uEl = document.getElementById("snTgUserLabel");
+      var bEl = document.getElementById("snTgBalanceLabel");
+      if (uEl) uEl.textContent = u.name;
+      if (bEl) bEl.textContent = u.balance;
+    } catch(e) {}
+  }
+
+  function getTimeStr() {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function appendTgBubble(content, type, time, isHtml) {
+    var cont = document.getElementById("snTgDynamicMessages");
+    if (!cont) return;
+
+    var wrap = document.createElement("div");
+    wrap.className = "sn-tg-bubble-wrap " + type;
+
+    var bubble = document.createElement("div");
+    bubble.className = "sn-tg-bubble";
+
+    if (isHtml) {
+      bubble.innerHTML = content;
+    } else {
+      bubble.textContent = content;
+    }
+
+    var meta = document.createElement("div");
+    meta.className = "sn-tg-bubble-meta";
+    meta.innerHTML = '<span>' + (time || getTimeStr()) + '</span>' + 
+      (type === "user" ? '<span class="sn-tg-check">✓✓</span>' : '');
+
+    bubble.appendChild(meta);
+    wrap.appendChild(bubble);
+    cont.appendChild(wrap);
+
+    var body = document.getElementById("snTgMsgContainer");
+    if (body) {
+      setTimeout(function() { body.scrollTop = body.scrollHeight; }, 50);
+    }
+  }
+
+  function saveMessageToStorage(msgObj) {
+    try {
+      var u = getSnUserInfo();
+      var key = "sn777_tg_chat_history_" + u.userId;
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      arr.push(msgObj);
+      if (arr.length > 80) arr.shift();
+      localStorage.setItem(key, JSON.stringify(arr));
+    } catch(e) {}
+  }
+
+  function loadSavedMessages() {
+    try {
+      var u = getSnUserInfo();
+      var key = "sn777_tg_chat_history_" + u.userId;
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      var cont = document.getElementById("snTgDynamicMessages");
+      if (cont) cont.innerHTML = "";
+      arr.forEach(function(item) {
+        appendTgBubble(item.content, item.type, item.time, item.isHtml);
+      });
+    } catch(e) {}
+  }
+
+  window.toggleSnTgChat = function() {
+    var win = document.getElementById("snTgChatWindow");
+    if (!win) return;
+    var isVisible = window.getComputedStyle(win).display !== "none";
+    if (isVisible) {
+      win.style.display = "none";
+      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+    } else {
+      win.style.display = "flex";
+      updateUserInfoStrip();
+      loadSavedMessages();
+      var unread = document.getElementById("snTgUnreadBadge");
+      if (unread) unread.style.display = "none";
+      var input = document.getElementById("snTgChatInput");
+      if (input) setTimeout(function() { input.focus(); }, 150);
+      if (!pollInterval) {
+        pollInterval = setInterval(fetchTelegramReplies, 3000);
+      }
+      fetchTelegramReplies();
+    }
+  };
+
+  // Expose global aliases so existing buttons open this live chat
+  window.openTelegramChat = window.toggleSnTgChat;
+  window.toggleSnWidget = window.toggleSnTgChat;
+
+  window.handleSnChipClick = function(text) {
+    if (text.includes("টেলিগ্রাম গ্রুপ") || text.includes("চ্যানেলে")) {
+      window.open("https://t.me/Sn777bd", "_blank");
+      return;
+    }
+    if (text.includes("টেলিগ্রাম লাইভ চ্যাট")) {
+      window.open("https://t.me/sn777top", "_blank");
+      return;
+    }
+    var input = document.getElementById("snTgChatInput");
+    if (input) {
+      input.value = text;
+      window.sendSnTgMessage();
+    }
+
+    // Auto reply for deposit issue chip
+    if (text.includes("ডিপোজিট জমা হয়নি") || text.includes("ডিপোজিট জমা")) {
+      setTimeout(function() {
+        var autoReply = '<div style="font-family:sans-serif;">' +
+          '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);">' +
+            '<span style="font-size:15px;">📌</span>' +
+            '<span style="font-weight:700;color:#38bdf8;font-size:13px;">ডিপোজিট সহায়াত তথ্য</span>' +
+          '</div>' +
+          '<p style="margin:0 0 10px 0;font-weight:600;color:#f8fafc;font-size:12.5px;">' +
+            'অনুগ্রহ করে নিচের তথ্যগুলো লিখে পাঠান:' +
+          '</p>' +
+          '<div style="background:rgba(15,23,42,0.65);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#0284c7;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">১</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">কত টাকা ডিপোজিট করেছেন?</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#0284c7;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">২</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">আপনার ইউজার নেম</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#0284c7;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">৩</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">ট্রানজেকশন আইডি <strong style="color:#38bdf8;">(TrxID)</strong></span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:flex-start;gap:8px;">' +
+              '<span style="background:#0284c7;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;margin-top:1px;">৪</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">পেমেন্টের স্ক্রিনশট <span style="color:#94a3b8;font-size:11px;">(নিচের ক্লিপ 📎 বাটনে ক্লিক করে পাঠান)</span></span>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+        var timeStr = getTimeStr();
+        appendTgBubble(autoReply, "admin", timeStr, true);
+        saveMessageToStorage({ content: autoReply, type: "admin", time: timeStr, isHtml: true });
+      }, 700);
+    } else if (text.includes("উইথড্রল সমস্যা") || text.includes("উইথড্রল")) {
+      setTimeout(function() {
+        var autoReply = '<div style="font-family:sans-serif;">' +
+          '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);">' +
+            '<span style="font-size:15px;">💸</span>' +
+            '<span style="font-weight:700;color:#fb7185;font-size:13px;">উইথড্রল সহায়তা তথ্য</span>' +
+          '</div>' +
+          '<p style="margin:0 0 6px 0;font-weight:600;color:#f8fafc;font-size:12.5px;">' +
+            'অনুগ্রহ করে নিচের তথ্যগুলো লিখে পাঠান:' +
+          '</p>' +
+          '<div style="background:rgba(251,113,133,0.12);border:1px solid rgba(251,113,133,0.3);border-radius:8px;padding:10px;margin-bottom:12px;font-size:12px;color:#fecdd3;line-height:1.5;">' +
+            '⚠️ <b>উত্তোলন করতে হলে অবশ্যই প্রথমে ডিপোজিট করতে হবে</b>, তারপরে আপনি সকল টাকা উত্তোলন দিতে পারবেন, কোন টার্নওভার নেই。<br><br>' +
+            '<b>কেন এই নিয়ম?</b> ফ্রি ৭৭৭ টাকা এবং উইথড্র সুবিধা শুধুমাত্র অরিজিনাল ও ভেরিফাইড ইউজারদের জন্য। অনেকে একাধিক ফেক অ্যাকাউন্ট খুলে সিস্টেমের অপব্যবহার করছেন, তাই জেনুইন ইউজারদের অধিকার সুরক্ষিত রাখতে এই ভেরিফিকেশন রুলস বাধ্যতামূলক।<br><br>' +
+            '<b>যা করতে হবে:</b> প্রথম উইথড্র করার পূর্বে যেকোনো পরিমাণ ডিপোজিট করে আপনার অ্যাকাউন্টটি ভেরিফাই করুন।<br><br>' +
+            '<b>সুবিধা:</b> আপনার ডিপোজিট করা টাকা এবং ফ্রি বোনাস—দুটোই আপনার অ্যাকাউন্টে থাকবে এবং ভেরিফিকেশন সম্পন্ন হওয়ার পর একসাথে সম্পূর্ণ টাকা উইথড্র করতে পারবেন।' +
+          '</div>' +
+          '<div style="background:rgba(15,23,42,0.65);border:1px solid rgba(251,113,133,0.25);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#e11d48;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">১</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">কত টাকা উইথড্র করেছেন?</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#e11d48;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">২</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">আপনার ইউজার নেম</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="background:#e11d48;color:#ffffff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">৩</span>' +
+              '<span style="font-size:12px;color:#e2e8f0;">উইথড্রল নম্বর (বিকাশ/নগদ/রকেট)</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+        var timeStr = getTimeStr();
+        appendTgBubble(autoReply, "admin", timeStr, true);
+        saveMessageToStorage({ content: autoReply, type: "admin", time: timeStr, isHtml: true });
+      }, 700);
+    }
+  };
+
+  window.sendSnTgMessage = function() {
+    var input = document.getElementById("snTgChatInput");
+    if (!input) return;
+    var msg = input.value.trim();
+    if (!msg) return;
+    input.value = "";
+
+    var timeStr = getTimeStr();
+    appendTgBubble(msg, "user", timeStr, false);
+    saveMessageToStorage({ content: msg, type: "user", time: timeStr, isHtml: false });
+
+    var u = getSnUserInfo();
+    updateUserInfoStrip();
+
+    var typing = document.getElementById("snTgTypingIndicator");
+    if (typing) typing.style.display = "flex";
+
+    fetch("/api/send-telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: u.name,
+        userId: u.userId,
+        balance: u.balance,
+        deposit: u.deposit,
+        message: msg
+      })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+      setTimeout(function() {
+        if (typing) typing.style.display = "none";
+      }, 1000);
+    })
+    .catch(function(err) {
+      console.warn("Telegram send notice:", err);
+      setTimeout(function() {
+        if (typing) typing.style.display = "none";
+      }, 1000);
+    });
+  };
+
+  window.handleSnTgPhotoUpload = function(fileInput) {
+    var file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var rawDataUrl = e.target.result;
+      var img = new Image();
+      img.onload = function() {
+        var canvas = document.createElement("canvas");
+        var maxDim = 1200;
+        var width = img.width;
+        var height = img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        var ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        var compressedDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+
+        var imgHtml = '<img src="' + compressedDataUrl + '" alt="Attachment" style="max-height: 180px; object-fit: cover;" />';
+        var timeStr = getTimeStr();
+        appendTgBubble(imgHtml, "user", timeStr, true);
+        saveMessageToStorage({ content: imgHtml, type: "user", time: timeStr, isHtml: true });
+
+        var u = getSnUserInfo();
+        updateUserInfoStrip();
+
+        var typing = document.getElementById("snTgTypingIndicator");
+        if (typing) typing.style.display = "flex";
+
+        fetch("/api/send-telegram-photo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: u.name,
+            userId: u.userId,
+            balance: u.balance,
+            deposit: u.deposit,
+            imageBase64: compressedDataUrl
+          })
+        })
+        .then(function(res) { return res.json(); })
+        .finally(function() {
+          setTimeout(function() {
+            if (typing) typing.style.display = "none";
+          }, 1200);
+        });
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+    fileInput.value = "";
+  };
+
+  function fetchTelegramReplies() {
+    var u = getSnUserInfo();
+    if (!u || !u.userId) return;
+
+    fetch("/api/telegram-replies?userId=" + encodeURIComponent(u.userId))
+      .then(function(res) { return res.json(); })
+      .then(function(data) {
+        if (data && data.success && Array.isArray(data.replies)) {
+          data.replies.forEach(function(reply) {
+            if (deliveredReplyIds.has(reply.id)) return;
+            deliveredReplyIds.add(reply.id);
+
+            var replyText = reply.text;
+            if (replyText.toUpperCase() === "CLEAR") {
+              var cont = document.getElementById("snTgDynamicMessages");
+              if (cont) cont.innerHTML = "";
+              try {
+                localStorage.removeItem("sn777_tg_chat_history_" + u.userId);
+              } catch(e) {}
+            } else {
+              var timeStr = reply.time || getTimeStr();
+              appendTgBubble(replyText, "admin", timeStr, false);
+              saveMessageToStorage({ content: replyText, type: "admin", time: timeStr, isHtml: false });
+
+              var win = document.getElementById("snTgChatWindow");
+              var isHidden = !win || window.getComputedStyle(win).display === "none";
+              if (isHidden) {
+                var badge = document.getElementById("snTgUnreadBadge");
+                if (badge) badge.style.display = "flex";
+              }
+            }
+          });
+        }
+      })
+      .catch(function(err) {});
+  }
+
+  // Periodic background check for replies even when chat is minimized
+  setInterval(fetchTelegramReplies, 20000);
+
+  // Initial setup on DOM ready
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function() {
+      updateUserInfoStrip();
+    });
+  } else {
+    updateUserInfoStrip();
+  }
+})();
+</script>
+<!-- End Sn777 Official Telegram Live Chat Widget -->
+
+</body>
+</html>
