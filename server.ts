@@ -1275,13 +1275,6 @@ app.post("/api/register-user", async (req, res) => {
         }
         if (refSnap && !refSnap.empty) {
           parentId = refSnap.docs[0].id;
-          const parentData = refSnap.docs[0].data();
-          const currentBal = parseFloat(parentData.balance || "0.00") + 50;
-          await refSnap.docs[0].ref.set({
-            balance: currentBal.toFixed(2),
-            referralEarnings: (parentData.referralEarnings || 0) + 50,
-            totalReferrals: (parentData.totalReferrals || 0) + 1
-          }, { merge: true }).catch(() => {});
         }
       } catch (e) {}
       try {
@@ -1347,6 +1340,15 @@ app.post("/api/register-user", async (req, res) => {
 
     await db.collection("users").doc(uid).set(userProfile, { merge: true }).catch(() => {});
     saveLocalUserStore(uid, userProfile);
+    if (!affiliateParent && (parentId || referralCode)) {
+      await creditNormalUserReferralBonus({
+        referredUid: uid,
+        referredUsername: cleanUsername,
+        referralCodeOrParentId: parentId || String(referralCode || "").trim(),
+        bonusAmount: 50,
+        tier: "signup"
+      }).catch(() => {});
+    }
 
     // Update in-memory trackers
     onlineUsersTracker.set(uid, {
@@ -1434,6 +1436,252 @@ app.post("/api/login-user", async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+// Persistent referral bonus ledger (idempotent ৳50 signup + ৳240 deposit-tier credits)
+const REFERRAL_LEDGER_FILE = path.join(process.cwd(), "data", "referral_bonus_ledger.json");
+
+function getReferralLedger(): Record<string, any> {
+  try {
+    if (fs.existsSync(REFERRAL_LEDGER_FILE)) {
+      return JSON.parse(fs.readFileSync(REFERRAL_LEDGER_FILE, "utf8")) || {};
+    }
+  } catch (e) {}
+  return {};
+}
+
+function saveReferralLedger(ledger: Record<string, any>) {
+  try {
+    fs.mkdirSync(path.dirname(REFERRAL_LEDGER_FILE), { recursive: true });
+    fs.writeFileSync(REFERRAL_LEDGER_FILE, JSON.stringify(ledger, null, 2), "utf8");
+  } catch (e) {
+    console.warn("Failed to persist referral_bonus_ledger:", e);
+  }
+}
+
+async function resolveNormalReferrerUser(codeOrId: string): Promise<{ uid: string; username: string; doc: any } | null> {
+  const clean = String(codeOrId || "").trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  const upper = clean.toUpperCase();
+
+  // Do not treat affiliates as normal users
+  if (findAffiliateByCodeOrUsername(clean)) return null;
+
+  const store = getLocalUsersStore();
+  for (const [k, u] of Object.entries<any>(store)) {
+    if (!u || typeof u !== "object") continue;
+    const uUid = String(u.uid || u.id || k).trim();
+    const uName = String(u.username || "").trim();
+    const uInvite = String(u.inviteCode || "").trim();
+    if (
+      uUid === clean ||
+      (uInvite && (uInvite.toLowerCase() === lower || uInvite.toUpperCase() === "SN_" + upper)) ||
+      (uName && uName.toLowerCase() === lower)
+    ) {
+      return { uid: uUid, username: uName || uUid, doc: u };
+    }
+  }
+
+  for (const u of cachedUsersList) {
+    const uUid = String(u.uid || u.id || "").trim();
+    const uName = String(u.username || "").trim();
+    const uInvite = String(u.inviteCode || "").trim();
+    if (
+      (uUid && uUid === clean) ||
+      (uInvite && (uInvite.toLowerCase() === lower || uInvite.toUpperCase() === "SN_" + upper)) ||
+      (uName && uName.toLowerCase() === lower)
+    ) {
+      return { uid: uUid, username: uName || uUid, doc: u };
+    }
+  }
+
+  const adminApp = getFirebaseAdmin();
+  if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+    try {
+      const db = adminApp.firestore();
+      if (clean.length > 15) {
+        const direct = await db.collection("users").doc(clean).get().catch(() => null);
+        if (direct && direct.exists) {
+          const d: any = direct.data() || {};
+          return { uid: direct.id, username: d.username || direct.id, doc: d };
+        }
+      }
+      let snap = await db.collection("users").where("inviteCode", "==", clean).limit(1).get().catch(() => null);
+      if ((!snap || snap.empty) && !upper.startsWith("SN_")) {
+        snap = await db.collection("users").where("inviteCode", "==", "sn_" + upper).limit(1).get().catch(() => null);
+      }
+      if (!snap || snap.empty) {
+        snap = await db.collection("users").where("username", "==", clean).limit(1).get().catch(() => null);
+      }
+      if (snap && !snap.empty) {
+        const d: any = snap.docs[0].data() || {};
+        return { uid: snap.docs[0].id, username: d.username || snap.docs[0].id, doc: d };
+      }
+    } catch (e) {}
+  }
+
+  if (clean.length > 15 && Date.now() >= firestoreQuotaExceededUntil) {
+    const rDoc = await firestoreRestGet("users", clean, DEFAULT_FS_DB_ID)
+      || (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? await firestoreRestGet("users", clean, CUSTOM_FS_DB_ID) : null);
+    if (rDoc) {
+      return { uid: clean, username: rDoc.username || clean, doc: rDoc };
+    }
+  }
+
+  return null;
+}
+
+async function creditNormalUserReferralBonus(params: {
+  referredUid: string;
+  referredUsername?: string;
+  referralCodeOrParentId: string;
+  bonusAmount: number;
+  tier: "signup" | "deposit_100";
+}) {
+  const cleanReferredUid = String(params.referredUid || "").trim();
+  const cleanReferredName = String(params.referredUsername || "").trim();
+  const rawRef = String(params.referralCodeOrParentId || "").trim();
+  const bonusAmount = Number(params.bonusAmount || 0);
+
+  if (!cleanReferredUid || isGenericUid(cleanReferredUid) || !rawRef || bonusAmount <= 0) {
+    return { credited: false, reason: "invalid_params" };
+  }
+
+  const ledger = getReferralLedger();
+  const ledgerKey = `${cleanReferredUid}:${params.tier}`;
+  if (ledger[ledgerKey]?.credited) {
+    return { credited: false, alreadyCredited: true, parentId: ledger[ledgerKey].parentId };
+  }
+
+  if (findAffiliateByCodeOrUsername(rawRef)) {
+    return { credited: false, reason: "is_affiliate" };
+  }
+
+  const parent = await resolveNormalReferrerUser(rawRef);
+  if (!parent || !parent.uid || isGenericUid(parent.uid)) {
+    return { credited: false, reason: "referrer_not_found" };
+  }
+
+  // Block self-referral
+  if (
+    parent.uid === cleanReferredUid ||
+    (cleanReferredName && parent.username && parent.username.toLowerCase() === cleanReferredName.toLowerCase())
+  ) {
+    return { credited: false, reason: "self_referral_blocked" };
+  }
+
+  const store = getLocalUsersStore();
+  const localParent = store[parent.uid] || store[parent.username.toLowerCase()] || parent.doc || {};
+
+  let fsDoc: any = null;
+  if (Date.now() >= firestoreQuotaExceededUntil) {
+    try {
+      const adminApp = getFirebaseAdmin();
+      if (adminApp) {
+        const s = await adminApp.firestore().collection("users").doc(parent.uid).get().catch(() => null);
+        if (s && s.exists) fsDoc = s.data();
+      }
+      if (!fsDoc) {
+        fsDoc = await firestoreRestGet("users", parent.uid, DEFAULT_FS_DB_ID)
+          || (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? await firestoreRestGet("users", parent.uid, CUSTOM_FS_DB_ID) : null);
+      }
+    } catch (e) {}
+  }
+
+  const localExact = getLocalUserBalanceExact(parent.uid) ?? getLocalUserBalanceExact(parent.username) ?? 0;
+  const fsBal = parseBalNum(fsDoc?.balance) ?? parseBalNum(parent.doc?.balance) ?? 0;
+  const baseBal = Math.max(localExact, fsBal);
+  const newBal = Number((baseBal + bonusAmount).toFixed(2));
+  const baseEarn = Math.max(Number(localParent.referralEarnings || 0), Number(fsDoc?.referralEarnings || 0));
+  const newEarn = Number((baseEarn + bonusAmount).toFixed(2));
+  const baseRefs = Math.max(Number(localParent.totalReferrals || 0), Number(fsDoc?.totalReferrals || 0));
+  const refIncrement = params.tier === "signup" ? 1 : 0;
+  const newTotalRefs = baseRefs + refIncrement;
+
+  const updateFields: Record<string, any> = {
+    balance: newBal.toFixed(2),
+    referralEarnings: newEarn,
+    totalReferrals: newTotalRefs
+  };
+
+  let firestorePatched = false;
+  if (Date.now() >= firestoreQuotaExceededUntil) {
+    const adminApp = getFirebaseAdmin();
+    if (adminApp) {
+      try {
+        await adminApp.firestore().collection("users").doc(parent.uid).set(updateFields, { merge: true });
+        firestorePatched = true;
+      } catch (e) {}
+    }
+    if (!firestorePatched) {
+      const p1 = await firestoreRestPatch("users", parent.uid, updateFields, DEFAULT_FS_DB_ID).catch(() => false);
+      const p2 = CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID
+        ? await firestoreRestPatch("users", parent.uid, updateFields, CUSTOM_FS_DB_ID).catch(() => false)
+        : false;
+      firestorePatched = Boolean(p1 || p2);
+    }
+  }
+
+  const prevPendingBonus = Number(localParent.pendingReferralBonus || 0);
+  const prevPendingEarn = Number(localParent.pendingReferralEarnings || 0);
+  const prevPendingRefs = Number(localParent.pendingTotalReferrals || 0);
+
+  saveLocalUserStore(parent.uid, {
+    ...localParent,
+    uid: parent.uid,
+    username: parent.username,
+    balance: newBal.toFixed(2),
+    referralEarnings: newEarn,
+    totalReferrals: newTotalRefs,
+    ...(firestorePatched ? {} : {
+      pendingReferralBonus: Number((prevPendingBonus + bonusAmount).toFixed(2)),
+      pendingReferralEarnings: Number((prevPendingEarn + bonusAmount).toFixed(2)),
+      pendingTotalReferrals: prevPendingRefs + refIncrement
+    })
+  });
+  updateLocalUserBalance(parent.uid, newBal.toFixed(2), 0, false);
+
+  const nowIso = new Date().toISOString();
+  saveLocalTransaction({
+    id: `REF_${params.tier.toUpperCase()}_${cleanReferredUid}`,
+    order_no: `REF_${params.tier.toUpperCase()}_${cleanReferredUid}`,
+    type: "referral_bonus",
+    uid: parent.uid,
+    username: parent.username,
+    referredUid: cleanReferredUid,
+    referredUsername: cleanReferredName || cleanReferredUid,
+    amount: bonusAmount,
+    finalCredit: bonusAmount,
+    status: "approved",
+    credited: true,
+    description: params.tier === "signup"
+      ? `রেফারেল সাইন আপ বোনাস (৳${bonusAmount}) — ${cleanReferredName || cleanReferredUid}`
+      : `রেফারেল প্রথম ডিপোজিট বোনাস (৳${bonusAmount}) — ${cleanReferredName || cleanReferredUid}`,
+    timestamp: nowIso,
+    createdAt: nowIso
+  });
+
+  ledger[ledgerKey] = {
+    credited: true,
+    tier: params.tier,
+    bonusAmount,
+    parentId: parent.uid,
+    parentUsername: parent.username,
+    referredUid: cleanReferredUid,
+    referredUsername: cleanReferredName,
+    firestorePatched,
+    timestamp: nowIso
+  };
+  saveReferralLedger(ledger);
+
+  return {
+    credited: true,
+    parentId: parent.uid,
+    parentUsername: parent.username,
+    newBalance: newBal.toFixed(2),
+    firestorePatched
+  };
+}
 
 // Persistent affiliate disk store + in-memory cache + deterministic referral code helper
 const AFFILIATES_STORE_FILE = path.join(process.cwd(), "data", "affiliates_store.json");
@@ -1838,14 +2086,14 @@ app.get("/api/affiliate/resolve/:code", async (req, res) => {
   }
 });
 
-// Track user signup attribution from client-side Firebase registration
+// Track user signup attribution & server-side referral bonus crediting from client-side registration
 app.post("/api/affiliate/track-signup", async (req, res) => {
   try {
-    const { uid, username, phone, referralCode, parentId, affiliateParent, registrationDate } = req.body || {};
+    const { uid, username, phone, referralCode, parentId, affiliateParent, registrationDate, inviteCode } = req.body || {};
     const cleanUid = String(uid || "").trim();
     const cleanUsername = String(username || "").trim();
-    if (!cleanUid) {
-      return res.status(400).json({ success: false, error: "Missing uid" });
+    if (!cleanUid || isGenericUid(cleanUid)) {
+      return res.status(400).json({ success: false, error: "Missing or invalid uid" });
     }
 
     const rawRef = String(referralCode || affiliateParent || "").trim();
@@ -1877,29 +2125,34 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
         }
       }
 
-      if (!resolvedAffParent && !resolvedParentId) {
-        const localUsers = getLocalUsersStore();
-        const lower = rawRef.toLowerCase();
-        for (const [k, u] of Object.entries<any>(localUsers)) {
-          if (!u) continue;
-          const uName = String(u.username || "").trim().toLowerCase();
-          const uInvite = String(u.inviteCode || "").trim().toLowerCase();
-          if (uName === lower || uInvite === lower) {
-            resolvedParentId = String(u.uid || u.id || k);
-            break;
-          }
+      if (!resolvedAffParent) {
+        const normalParent = await resolveNormalReferrerUser(resolvedParentId || rawRef);
+        if (normalParent && normalParent.uid && normalParent.uid !== cleanUid) {
+          resolvedParentId = normalParent.uid;
         }
+      }
+    } else if (resolvedParentId && !resolvedAffParent) {
+      const normalParent = await resolveNormalReferrerUser(resolvedParentId);
+      if (normalParent && normalParent.uid && normalParent.uid !== cleanUid) {
+        resolvedParentId = normalParent.uid;
+      } else {
+        resolvedParentId = "";
       }
     }
 
+    // Prevent self-referral
+    if (resolvedParentId === cleanUid) resolvedParentId = "";
+
     const nowIso = registrationDate || new Date().toISOString();
-    const userRecord = {
+    const userRecord: Record<string, any> = {
       uid: cleanUid,
       username: cleanUsername || cleanUid,
       ...(phone ? { phone: String(phone).trim() } : {}),
+      ...(inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
       balance: "777.00",
       totalDeposited: 0,
       approvedDepositsCount: 0,
+      rewardTier: (resolvedParentId || resolvedAffParent) ? 1 : 0,
       parentId: resolvedParentId,
       affiliateParent: resolvedAffParent,
       referralCode: resolvedRefCode,
@@ -1914,6 +2167,7 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
       cachedUsersList.unshift({ id: cleanUid, ...userRecord });
     }
 
+    let bonusResult: any = { credited: false };
     if (resolvedAffParent) {
       const affObj = findAffiliateByCodeOrUsername(resolvedAffParent) || { username: resolvedAffParent, refCode: buildAffiliateCode(resolvedAffParent) };
       const dash = await computeAffiliateDashboardData(affObj.username);
@@ -1926,6 +2180,18 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
         earnings: dash.totalEarnings,
         withdrawableBalance: dash.withdrawableBalance
       });
+    } else if (resolvedParentId || rawRef) {
+      bonusResult = await creditNormalUserReferralBonus({
+        referredUid: cleanUid,
+        referredUsername: cleanUsername,
+        referralCodeOrParentId: resolvedParentId || rawRef,
+        bonusAmount: 50,
+        tier: "signup"
+      });
+      if (bonusResult?.parentId && !resolvedParentId) {
+        resolvedParentId = bonusResult.parentId;
+        saveLocalUserStore(cleanUid, { parentId: resolvedParentId, rewardTier: 1 });
+      }
     }
 
     const adminApp = getFirebaseAdmin();
@@ -1933,7 +2199,7 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
       const db = adminApp.firestore();
       db.collection("users").doc(cleanUid).set({
         ...(resolvedAffParent ? { affiliateParent: resolvedAffParent } : {}),
-        ...(resolvedParentId ? { parentId: resolvedParentId } : {}),
+        ...(resolvedParentId ? { parentId: resolvedParentId, rewardTier: 1 } : {}),
         ...(resolvedRefCode ? { referralCode: resolvedRefCode } : {})
       }, { merge: true }).catch(() => {});
 
@@ -1951,7 +2217,9 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
       success: true,
       affiliateParent: resolvedAffParent,
       parentId: resolvedParentId,
-      referralCode: resolvedRefCode
+      referralCode: resolvedRefCode,
+      referralBonusCredited: Boolean(bonusResult?.credited),
+      referralBonusAmount: bonusResult?.credited ? 50 : 0
     });
   } catch (err: any) {
     console.error("Track signup error:", err);
@@ -2276,7 +2544,7 @@ app.post("/api/affiliate/withdraw", async (req, res) => {
 
 app.post("/api/user-presence", async (req, res) => {
   try {
-    const { uid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, balance, email } = req.body || {};
+    const { uid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, balance, email, inviteCode, referralEarnings, totalReferrals, parentId, rewardTier } = req.body || {};
     if (!uid) return res.json({ success: false, error: "Missing uid" });
 
     const now = lastActiveTime ? Number(lastActiveTime) : Date.now();
@@ -2306,9 +2574,22 @@ app.post("/api/user-presence", async (req, res) => {
 
     if (parsedBal !== null) {
       updateLocalUserBalance(uid, parsedBal, 0, false);
-      if (resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") {
-        saveLocalUserStore(uid, { username: resolvedUsername, balance: parsedBal.toFixed(2) });
-      }
+    }
+    if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode) {
+      const store = getLocalUsersStore();
+      const exLocal = store[uid] || {};
+      const mergedEarn = Math.max(Number(exLocal.referralEarnings || 0), Number(referralEarnings || 0));
+      const mergedRefs = Math.max(Number(exLocal.totalReferrals || 0), Number(totalReferrals || 0));
+      saveLocalUserStore(uid, {
+        ...(resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী" ? { username: String(resolvedUsername).trim() } : {}),
+        ...(inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
+        ...(phone ? { phone: String(phone).trim() } : {}),
+        ...(parentId && !exLocal.parentId ? { parentId: String(parentId).trim() } : {}),
+        ...(rewardTier !== undefined ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
+        ...(parsedBal !== null ? { balance: parsedBal.toFixed(2) } : {}),
+        ...(mergedEarn > 0 ? { referralEarnings: mergedEarn } : {}),
+        ...(mergedRefs > 0 ? { totalReferrals: mergedRefs } : {})
+      });
     }
 
     const adminApp = getFirebaseAdmin();
@@ -3966,7 +4247,7 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
     console.warn("[approveAndCreditDeposit] Firestore sync error:", syncErr);
   }
 
-  // Sync affiliate commission stats when a referred user's deposit is approved
+  // Sync affiliate commission stats & normal-user ৳240 deposit-tier referral bonus when deposit is approved
   try {
     const localUsers = getLocalUsersStore();
     const uRec = (finalUid && localUsers[finalUid]) || (candidateUsername && localUsers[candidateUsername.toLowerCase()]) || null;
@@ -3983,9 +4264,25 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
         earnings: dash.totalEarnings,
         withdrawableBalance: dash.withdrawableBalance
       });
+    } else if (finalUid && !isGenericUid(finalUid)) {
+      const normParent = String(uRec?.parentId || "").trim();
+      const totalDepNow = Math.max(Number(uRec?.totalDeposited || 0), Number(amount || 0));
+      if (normParent && totalDepNow >= 100) {
+        const tierRes = await creditNormalUserReferralBonus({
+          referredUid: finalUid,
+          referredUsername: candidateUsername || uRec?.username || "",
+          referralCodeOrParentId: normParent,
+          bonusAmount: 240,
+          tier: "deposit_100"
+        });
+        if (tierRes.credited || tierRes.alreadyCredited) {
+          saveLocalUserStore(finalUid, { rewardTier: 3 });
+          firestoreRestPatch("users", finalUid, { rewardTier: 3 }, DEFAULT_FS_DB_ID).catch(() => {});
+        }
+      }
     }
   } catch (affErr) {
-    console.warn("[approveAndCreditDeposit] Affiliate stat sync warning:", affErr);
+    console.warn("[approveAndCreditDeposit] Affiliate/Referral stat sync warning:", affErr);
   }
 
   return updatedLocal;
@@ -6522,13 +6819,52 @@ app.all(["/api/gopay/balance", "/balance_query.php"], async (req, res) => {
   }
 });
 
-// Endpoint to quickly check user balance from local store or memory
+// Endpoint to quickly check user balance & server-credited referral rewards
 app.get("/api/user-balance", (req, res) => {
   const uid = String(req.query.uid || req.query.username || "").trim();
+  const uname = String(req.query.username || "").trim().toLowerCase();
   if (!uid) return res.json({ success: true, balance: null, known: false });
-  const bal = getLocalUserBalanceExact(uid);
-  if (bal === null) return res.json({ success: true, balance: null, known: false });
-  return res.json({ success: true, balance: bal.toFixed(2), known: true });
+  const bal = getLocalUserBalanceExact(uid) ?? (uname ? getLocalUserBalanceExact(uname) : null);
+  const store = getLocalUsersStore();
+  const rec = store[uid] || (uname ? store[uname] : null) || null;
+  if (bal === null && !rec) return res.json({ success: true, balance: null, known: false });
+  const resolvedBal = bal !== null ? bal : (parseBalNum(rec?.balance) ?? 0);
+  return res.json({
+    success: true,
+    balance: resolvedBal.toFixed(2),
+    known: true,
+    referralEarnings: Number(rec?.referralEarnings || 0),
+    totalReferrals: Number(rec?.totalReferrals || 0),
+    pendingReferralBonus: Number(rec?.pendingReferralBonus || 0),
+    pendingReferralEarnings: Number(rec?.pendingReferralEarnings || 0),
+    pendingTotalReferrals: Number(rec?.pendingTotalReferrals || 0)
+  });
+});
+
+// Confirm that owner's authenticated browser synced server-credited referral bonus to their own Firestore doc
+app.post("/api/confirm-referral-credit", (req, res) => {
+  try {
+    const uid = String(req.body?.uid || "").trim();
+    if (!uid || isGenericUid(uid)) {
+      return res.status(400).json({ success: false, error: "Invalid uid" });
+    }
+    const store = getLocalUsersStore();
+    const rec = store[uid] || store[uid.toLowerCase()];
+    if (!rec) return res.json({ success: true, cleared: false });
+    rec.pendingReferralBonus = 0;
+    rec.pendingReferralEarnings = 0;
+    rec.pendingTotalReferrals = 0;
+    store[uid] = rec;
+    if (rec.username && rec.username !== "User" && rec.username !== "ব্যবহারকারী") {
+      store[String(rec.username).toLowerCase()] = rec;
+    }
+    try {
+      fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+    } catch (e) {}
+    return res.json({ success: true, cleared: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message });
+  }
 });
 
 // Payment Return / Success Page (return / success.php)
