@@ -1263,17 +1263,17 @@ app.post("/api/register-user", async (req, res) => {
     let parentId = "";
     let affiliateParent = "";
     if (referralCode) {
-      const cleanRef = referralCode.trim();
+      const cleanRef = String(referralCode).trim();
       const upperRef = cleanRef.toUpperCase();
       try {
-        let refSnap = await db.collection("users").where("inviteCode", "==", cleanRef).limit(1).get();
-        if (refSnap.empty && !upperRef.startsWith("SN_")) {
-          refSnap = await db.collection("users").where("inviteCode", "==", "sn_" + upperRef).limit(1).get();
+        let refSnap = await db.collection("users").where("inviteCode", "==", cleanRef).limit(1).get().catch(() => null);
+        if ((!refSnap || refSnap.empty) && !upperRef.startsWith("SN_")) {
+          refSnap = await db.collection("users").where("inviteCode", "==", "sn_" + upperRef).limit(1).get().catch(() => null);
         }
-        if (refSnap.empty) {
-          refSnap = await db.collection("users").where("username", "==", cleanRef).limit(1).get();
+        if (!refSnap || refSnap.empty) {
+          refSnap = await db.collection("users").where("username", "==", cleanRef).limit(1).get().catch(() => null);
         }
-        if (!refSnap.empty) {
+        if (refSnap && !refSnap.empty) {
           parentId = refSnap.docs[0].id;
           const parentData = refSnap.docs[0].data();
           const currentBal = parseFloat(parentData.balance || "0.00") + 50;
@@ -1285,7 +1285,8 @@ app.post("/api/register-user", async (req, res) => {
         }
       } catch (e) {}
       try {
-        let affMatchSnap = await db.collection("affiliates").where("refCode", "==", cleanRef.toUpperCase()).limit(1).get().catch(() => null);
+        const localMatchedAff = findAffiliateByCodeOrUsername(cleanRef);
+        let affMatchSnap = await db.collection("affiliates").where("refCode", "==", upperRef).limit(1).get().catch(() => null);
         if (!affMatchSnap || affMatchSnap.empty) {
           affMatchSnap = await db.collection("affiliates").where("username", "==", cleanRef).limit(1).get().catch(() => null);
         }
@@ -1296,6 +1297,10 @@ app.post("/api/register-user", async (req, res) => {
           await affDocSnap.ref.set({
             totalReferrals: (affData.totalReferrals || 0) + 1
           }, { merge: true }).catch(() => {});
+          saveAffiliateRecord({ ...affData, username: affiliateParent, totalReferrals: (affData.totalReferrals || 0) + 1 });
+        } else if (localMatchedAff) {
+          affiliateParent = localMatchedAff.username;
+          saveAffiliateRecord({ ...localMatchedAff, totalReferrals: Number(localMatchedAff.totalReferrals || 0) + 1 });
         }
       } catch (e) {}
     }
@@ -1324,6 +1329,7 @@ app.post("/api/register-user", async (req, res) => {
       isBlocked: false,
       parentId: parentId || "",
       affiliateParent: affiliateParent || "",
+      referralCode: referralCode ? String(referralCode).trim() : "",
       rewardTier: parentId ? 1 : 0,
       inviteCode,
       referralEarnings: 0,
@@ -1339,7 +1345,8 @@ app.post("/api/register-user", async (req, res) => {
       isOnline: true
     };
 
-    await db.collection("users").doc(uid).set(userProfile, { merge: true });
+    await db.collection("users").doc(uid).set(userProfile, { merge: true }).catch(() => {});
+    saveLocalUserStore(uid, userProfile);
 
     // Update in-memory trackers
     onlineUsersTracker.set(uid, {
@@ -1428,11 +1435,565 @@ app.post("/api/login-user", async (req, res) => {
   }
 });
 
-// In-memory affiliate cache/store fallback + deterministic referral code helper
+// Persistent affiliate disk store + in-memory cache + deterministic referral code helper
+const AFFILIATES_STORE_FILE = path.join(process.cwd(), "data", "affiliates_store.json");
 const affiliateMemoryStore = new Map<string, any>();
+
 function buildAffiliateCode(username: string): string {
   return crypto.createHash("md5").update("sn777_aff_" + String(username || "").trim().toLowerCase()).digest("hex").slice(0, 6).toUpperCase();
 }
+
+function hashAffiliatePassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+function verifyAffiliatePassword(password: string, stored: string): boolean {
+  if (!stored) return true;
+  if (stored.startsWith("scrypt:")) {
+    const parts = stored.split(":");
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHex] = parts;
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+  return stored === password;
+}
+
+function getAffiliatesStore(): Record<string, any> {
+  const merged: Record<string, any> = {};
+  try {
+    if (fs.existsSync(AFFILIATES_STORE_FILE)) {
+      const disk = JSON.parse(fs.readFileSync(AFFILIATES_STORE_FILE, "utf8")) || {};
+      for (const [k, v] of Object.entries(disk)) {
+        if (v && typeof v === "object") merged[k.toLowerCase()] = v;
+      }
+    }
+  } catch (e) {}
+  for (const [k, v] of affiliateMemoryStore.entries()) {
+    if (v && typeof v === "object") {
+      merged[k.toLowerCase()] = { ...(merged[k.toLowerCase()] || {}), ...v };
+    }
+  }
+  return merged;
+}
+
+function saveAffiliateRecord(aff: any): any {
+  if (!aff || !aff.username) return aff;
+  const cleanUser = String(aff.username).trim();
+  const key = cleanUser.toLowerCase();
+  const store = getAffiliatesStore();
+  const existing = store[key] || {};
+  const refCode = String(aff.refCode || existing.refCode || buildAffiliateCode(cleanUser)).toUpperCase();
+  const updated = {
+    ...existing,
+    ...aff,
+    username: existing.username || cleanUser,
+    refCode,
+    refLink: aff.refLink || existing.refLink || `https://sn777.site/?ref=${refCode}`,
+    updatedAt: new Date().toISOString()
+  };
+  affiliateMemoryStore.set(key, updated);
+  store[key] = updated;
+  try {
+    fs.mkdirSync(path.dirname(AFFILIATES_STORE_FILE), { recursive: true });
+    fs.writeFileSync(AFFILIATES_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+  } catch (e) {
+    console.warn("Failed to persist affiliates_store:", e);
+  }
+  return updated;
+}
+
+function findAffiliateByCodeOrUsername(codeOrUser: string): any | null {
+  const clean = String(codeOrUser || "").trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  const upper = clean.toUpperCase();
+  const store = getAffiliatesStore();
+  if (store[lower]) return store[lower];
+  for (const aff of Object.values<any>(store)) {
+    if (!aff) continue;
+    const u = String(aff.username || "").trim();
+    const rc = String(aff.refCode || buildAffiliateCode(u)).trim().toUpperCase();
+    if (u.toLowerCase() === lower || rc === upper) {
+      return { ...aff, username: u, refCode: rc };
+    }
+  }
+  return null;
+}
+
+function getApprovedDepositsByUserMap(): Map<string, number> {
+  const map = new Map<string, number>();
+  const txList = getLocalTransactions();
+  for (const t of txList) {
+    if (!t || t.type !== "deposit") continue;
+    const isApproved = t.status === "approved" || t.credited === true;
+    const isRejected = t.status === "cancelled" || t.status === "rejected" || Boolean(t.cancelled);
+    if (!isApproved || isRejected) continue;
+    const amt = Number(t.amount || t.finalCredit || 0);
+    if (amt <= 0) continue;
+    if (t.uid && !isGenericUid(t.uid)) {
+      const kUid = `uid:${String(t.uid).trim()}`;
+      map.set(kUid, (map.get(kUid) || 0) + amt);
+    }
+    if (t.username && !isGenericUid(t.username)) {
+      const kUser = `user:${String(t.username).trim().toLowerCase()}`;
+      map.set(kUser, (map.get(kUser) || 0) + amt);
+    }
+  }
+  return map;
+}
+
+async function computeAffiliateDashboardData(cleanUser: string, originHost?: string) {
+  const lowerUser = cleanUser.toLowerCase();
+  let affData: any = findAffiliateByCodeOrUsername(cleanUser);
+  const firestoreWithdrawals: any[] = [];
+  const rawReferredMap = new Map<string, any>();
+
+  const refCode = String(affData?.refCode || buildAffiliateCode(cleanUser)).toUpperCase();
+  const userMatchesAffiliate = (u: any): boolean => {
+    if (!u || typeof u !== "object") return false;
+    const ap = String(u.affiliateParent || "").trim();
+    const pid = String(u.parentId || "").trim();
+    const rc = String(u.referralCode || "").trim();
+    return (
+      ap.toLowerCase() === lowerUser ||
+      ap.toUpperCase() === refCode ||
+      pid.toLowerCase() === lowerUser ||
+      pid.toUpperCase() === refCode ||
+      rc.toUpperCase() === refCode ||
+      rc.toLowerCase() === lowerUser
+    );
+  };
+
+  const addRawUser = (u: any, fallbackId?: string) => {
+    if (!u) return;
+    const uid = String(u.uid || u.id || fallbackId || "").trim();
+    const uname = String(u.username || "").trim();
+    const dedupKey = uid && !uid.startsWith("user_") ? uid : (uname ? `uname:${uname.toLowerCase()}` : uid);
+    if (!dedupKey) return;
+    const existing = rawReferredMap.get(dedupKey) || {};
+    rawReferredMap.set(dedupKey, {
+      ...existing,
+      ...u,
+      uid: uid || existing.uid || dedupKey,
+      username: (uname && uname !== "User" ? uname : existing.username) || uid || dedupKey,
+      totalDeposited: Math.max(Number(existing.totalDeposited || 0), Number(u.totalDeposited || 0))
+    });
+  };
+
+  const adminApp = getFirebaseAdmin();
+  if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+    try {
+      const db = adminApp.firestore();
+      const affDocSnap = await db.collection("affiliates").doc(cleanUser).get().catch(() => null);
+      if (affDocSnap && affDocSnap.exists) {
+        affData = { ...(affData || {}), ...affDocSnap.data(), username: cleanUser };
+      }
+
+      const [byAffParent, byAffCode, byParentId, byRefCode] = await Promise.all([
+        db.collection("users").where("affiliateParent", "==", cleanUser).limit(200).get().catch(() => null),
+        db.collection("users").where("affiliateParent", "==", refCode).limit(200).get().catch(() => null),
+        db.collection("users").where("parentId", "==", cleanUser).limit(200).get().catch(() => null),
+        db.collection("users").where("referralCode", "==", refCode).limit(200).get().catch(() => null)
+      ]);
+      [byAffParent, byAffCode, byParentId, byRefCode].forEach(snap => {
+        if (snap && !snap.empty) {
+          snap.docs.forEach((docSnap: any) => addRawUser(docSnap.data(), docSnap.id));
+        }
+      });
+
+      const wdSnap = await db.collection("affiliate_withdrawals").where("affiliateUsername", "==", cleanUser).limit(50).get().catch(() => null);
+      if (wdSnap && !wdSnap.empty) {
+        wdSnap.docs.forEach((d: any) => firestoreWithdrawals.push({ id: d.id, ...d.data() }));
+      }
+    } catch (e) {}
+  }
+
+  // Merge referrals from local_users_store.json & cachedUsersList
+  const localUsers = getLocalUsersStore();
+  for (const [k, u] of Object.entries<any>(localUsers)) {
+    if (userMatchesAffiliate(u)) {
+      addRawUser(u, u?.uid || u?.id || k);
+    }
+  }
+  for (const u of cachedUsersList) {
+    if (userMatchesAffiliate(u)) {
+      addRawUser(u, u?.uid || u?.id);
+    }
+  }
+
+  const txTotals = getApprovedDepositsByUserMap();
+  const referralsList: any[] = [];
+  for (const u of rawReferredMap.values()) {
+    const uid = String(u.uid || "");
+    const uname = String(u.username || uid);
+    const txDepUid = txTotals.get(`uid:${uid}`) || 0;
+    const txDepUser = txTotals.get(`user:${uname.toLowerCase()}`) || 0;
+    const deposited = Math.max(Number(u.totalDeposited || 0), txDepUid, txDepUser);
+    referralsList.push({
+      uid,
+      username: uname,
+      registeredAt: u.registrationDate || u.createdAt || u.updatedAt || new Date().toISOString(),
+      deposited,
+      commissionEarned: Number((deposited * 0.5).toFixed(2)),
+      status: deposited > 0 ? "active" : "registered"
+    });
+  }
+
+  referralsList.sort((a, b) => new Date(b.registeredAt || 0).getTime() - new Date(a.registeredAt || 0).getTime());
+
+  const storedWithdrawals = Array.isArray(affData?.withdrawals) ? affData.withdrawals : [];
+  const wdMap = new Map<string, any>();
+  [...storedWithdrawals, ...firestoreWithdrawals].forEach((w: any) => {
+    if (w && w.id) wdMap.set(String(w.id), w);
+  });
+  const mergedWithdrawals = Array.from(wdMap.values()).sort((a: any, b: any) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+
+  const totalReferrals = Math.max(referralsList.length, Number(affData?.totalReferrals || 0));
+  const activeReferrals = referralsList.filter(r => r.deposited > 0).length;
+  const activePercent = totalReferrals > 0 ? Math.round((activeReferrals / totalReferrals) * 100) : 0;
+
+  const todayStr = new Date().toISOString().split("T")[0];
+  const newToday = referralsList.filter(r => String(r.registeredAt || "").startsWith(todayStr)).length;
+
+  const referredDepositTotal = referralsList.reduce((acc, r) => acc + Number(r.deposited || 0), 0);
+  const computedEarnings = Number((referredDepositTotal * 0.5).toFixed(2));
+  const totalEarnings = Math.max(computedEarnings, Number(affData?.totalEarnings ?? affData?.earnings ?? 0));
+  const totalWithdrawn = mergedWithdrawals.reduce((acc: number, w: any) => w.status !== "rejected" ? acc + Number(w.amount || 0) : acc, 0) || Number(affData?.totalWithdrawn || 0);
+  const withdrawableBalance = Math.max(0, Number((totalEarnings - totalWithdrawn).toFixed(2)));
+
+  const commissionsList = referralsList
+    .filter(r => r.deposited > 0)
+    .map((r, i) => ({
+      id: "comm-" + i,
+      username: r.username,
+      depositAmount: r.deposited,
+      commissionAmount: r.commissionEarned,
+      date: r.registeredAt,
+      note: "50% Deposit Commission"
+    }));
+
+  const performance14Days: any[] = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    const isoPrefix = d.toISOString().split("T")[0];
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dayRefs = referralsList.filter(r => String(r.registeredAt || "").startsWith(isoPrefix));
+    const dayEarn = dayRefs.reduce((s, r) => s + Number(r.commissionEarned || 0), 0);
+    performance14Days.push({
+      dateLabel: `${dd}/${mm}`,
+      earnings: Number(dayEarn.toFixed(2)),
+      referrals: dayRefs.length
+    });
+  }
+
+  const baseLinkHost = originHost && !originHost.includes("sn777.site") ? originHost : "https://sn777.site";
+
+  return {
+    username: affData?.username || cleanUser,
+    email: affData?.email || `${lowerUser}@affiliate.sn777.com`,
+    refCode,
+    refLink: `${baseLinkHost}/?ref=${refCode}`,
+    commissionRate: 50,
+    minWithdraw: 500,
+    withdrawableBalance,
+    totalEarnings,
+    totalWithdrawn,
+    totalReferrals,
+    activeReferrals,
+    activePercent,
+    newToday,
+    referredDepositTotal,
+    performance14Days,
+    referrals: referralsList,
+    commissions: commissionsList,
+    withdrawals: mergedWithdrawals
+  };
+}
+
+// Resolve referral code or username across affiliates and normal users (safe public lookup)
+app.get("/api/affiliate/resolve/:code", async (req, res) => {
+  try {
+    const clean = String(req.params.code || "").trim();
+    if (!clean) {
+      return res.json({ success: false });
+    }
+    const lower = clean.toLowerCase();
+    const upper = clean.toUpperCase();
+
+    // 1. Check local persistent affiliates store
+    const localAff = findAffiliateByCodeOrUsername(clean);
+    if (localAff) {
+      return res.json({
+        success: true,
+        type: "affiliate",
+        username: localAff.username,
+        displayName: localAff.username,
+        refCode: localAff.refCode || buildAffiliateCode(localAff.username),
+        parentId: ""
+      });
+    }
+
+    // 2. Check Firestore affiliates if Admin SDK is available
+    const adminApp = getFirebaseAdmin();
+    if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const db = adminApp.firestore();
+        let affSnap = await db.collection("affiliates").where("refCode", "==", upper).limit(1).get().catch(() => null);
+        if (!affSnap || affSnap.empty) {
+          affSnap = await db.collection("affiliates").where("username", "==", clean).limit(1).get().catch(() => null);
+        }
+        if (affSnap && !affSnap.empty) {
+          const d: any = affSnap.docs[0].data() || {};
+          const uname = d.username || affSnap.docs[0].id;
+          const rc = d.refCode || buildAffiliateCode(uname);
+          saveAffiliateRecord({ ...d, username: uname, refCode: rc });
+          return res.json({
+            success: true,
+            type: "affiliate",
+            username: uname,
+            displayName: uname,
+            refCode: rc,
+            parentId: ""
+          });
+        }
+      } catch (e) {}
+    }
+
+    // 3. Check normal users in local store and cachedUsersList
+    const localUsers = getLocalUsersStore();
+    for (const [k, u] of Object.entries<any>(localUsers)) {
+      if (!u || typeof u !== "object") continue;
+      const uName = String(u.username || "").trim();
+      const uInvite = String(u.inviteCode || "").trim();
+      const uUid = String(u.uid || u.id || k).trim();
+      if (
+        (uInvite && (uInvite.toLowerCase() === lower || uInvite.toUpperCase() === "SN_" + upper)) ||
+        (uName && uName.toLowerCase() === lower) ||
+        uUid === clean
+      ) {
+        return res.json({
+          success: true,
+          type: "user",
+          username: uName || uUid,
+          displayName: uName || uUid,
+          refCode: uInvite || uName,
+          parentId: uUid
+        });
+      }
+    }
+    for (const u of cachedUsersList) {
+      const uName = String(u.username || "").trim();
+      const uInvite = String(u.inviteCode || "").trim();
+      const uUid = String(u.uid || u.id || "").trim();
+      if (
+        (uInvite && (uInvite.toLowerCase() === lower || uInvite.toUpperCase() === "SN_" + upper)) ||
+        (uName && uName.toLowerCase() === lower) ||
+        uUid === clean
+      ) {
+        return res.json({
+          success: true,
+          type: "user",
+          username: uName || uUid,
+          displayName: uName || uUid,
+          refCode: uInvite || uName,
+          parentId: uUid
+        });
+      }
+    }
+
+    // 4. Check Firestore users via Admin SDK if available
+    if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const db = adminApp.firestore();
+        let uSnap = await db.collection("users").where("inviteCode", "==", clean).limit(1).get().catch(() => null);
+        if ((!uSnap || uSnap.empty) && !upper.startsWith("SN_")) {
+          uSnap = await db.collection("users").where("inviteCode", "==", "sn_" + upper).limit(1).get().catch(() => null);
+        }
+        if (!uSnap || uSnap.empty) {
+          uSnap = await db.collection("users").where("username", "==", clean).limit(1).get().catch(() => null);
+        }
+        if (uSnap && !uSnap.empty) {
+          const d: any = uSnap.docs[0].data() || {};
+          const uUid = uSnap.docs[0].id;
+          return res.json({
+            success: true,
+            type: "user",
+            username: d.username || uUid,
+            displayName: d.username || d.name || uUid,
+            refCode: d.inviteCode || d.username || clean,
+            parentId: uUid
+          });
+        }
+      } catch (e) {}
+    }
+
+    return res.json({ success: false });
+  } catch (err: any) {
+    return res.json({ success: false, error: err?.message });
+  }
+});
+
+// Track user signup attribution from client-side Firebase registration
+app.post("/api/affiliate/track-signup", async (req, res) => {
+  try {
+    const { uid, username, phone, referralCode, parentId, affiliateParent, registrationDate } = req.body || {};
+    const cleanUid = String(uid || "").trim();
+    const cleanUsername = String(username || "").trim();
+    if (!cleanUid) {
+      return res.status(400).json({ success: false, error: "Missing uid" });
+    }
+
+    const rawRef = String(referralCode || affiliateParent || "").trim();
+    let resolvedAffParent = String(affiliateParent || "").trim();
+    let resolvedParentId = String(parentId || "").trim();
+    let resolvedRefCode = rawRef;
+
+    if (rawRef) {
+      const aff = findAffiliateByCodeOrUsername(rawRef);
+      if (aff) {
+        resolvedAffParent = aff.username;
+        resolvedRefCode = aff.refCode || buildAffiliateCode(aff.username);
+      } else {
+        const adminApp = getFirebaseAdmin();
+        if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+          try {
+            const db = adminApp.firestore();
+            let affSnap = await db.collection("affiliates").where("refCode", "==", rawRef.toUpperCase()).limit(1).get().catch(() => null);
+            if (!affSnap || affSnap.empty) {
+              affSnap = await db.collection("affiliates").where("username", "==", rawRef).limit(1).get().catch(() => null);
+            }
+            if (affSnap && !affSnap.empty) {
+              const d: any = affSnap.docs[0].data() || {};
+              resolvedAffParent = d.username || affSnap.docs[0].id;
+              resolvedRefCode = d.refCode || buildAffiliateCode(resolvedAffParent);
+              saveAffiliateRecord({ ...d, username: resolvedAffParent, refCode: resolvedRefCode });
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (!resolvedAffParent && !resolvedParentId) {
+        const localUsers = getLocalUsersStore();
+        const lower = rawRef.toLowerCase();
+        for (const [k, u] of Object.entries<any>(localUsers)) {
+          if (!u) continue;
+          const uName = String(u.username || "").trim().toLowerCase();
+          const uInvite = String(u.inviteCode || "").trim().toLowerCase();
+          if (uName === lower || uInvite === lower) {
+            resolvedParentId = String(u.uid || u.id || k);
+            break;
+          }
+        }
+      }
+    }
+
+    const nowIso = registrationDate || new Date().toISOString();
+    const userRecord = {
+      uid: cleanUid,
+      username: cleanUsername || cleanUid,
+      ...(phone ? { phone: String(phone).trim() } : {}),
+      balance: "777.00",
+      totalDeposited: 0,
+      approvedDepositsCount: 0,
+      parentId: resolvedParentId,
+      affiliateParent: resolvedAffParent,
+      referralCode: resolvedRefCode,
+      registrationDate: nowIso
+    };
+
+    saveLocalUserStore(cleanUid, userRecord);
+    const idx = cachedUsersList.findIndex(u => u.id === cleanUid || u.uid === cleanUid);
+    if (idx !== -1) {
+      cachedUsersList[idx] = { ...cachedUsersList[idx], ...userRecord };
+    } else {
+      cachedUsersList.unshift({ id: cleanUid, ...userRecord });
+    }
+
+    if (resolvedAffParent) {
+      const affObj = findAffiliateByCodeOrUsername(resolvedAffParent) || { username: resolvedAffParent, refCode: buildAffiliateCode(resolvedAffParent) };
+      const dash = await computeAffiliateDashboardData(affObj.username);
+      saveAffiliateRecord({
+        ...affObj,
+        totalReferrals: dash.totalReferrals,
+        activeReferrals: dash.activeReferrals,
+        referredDepositTotal: dash.referredDepositTotal,
+        totalEarnings: dash.totalEarnings,
+        earnings: dash.totalEarnings,
+        withdrawableBalance: dash.withdrawableBalance
+      });
+    }
+
+    const adminApp = getFirebaseAdmin();
+    if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+      const db = adminApp.firestore();
+      db.collection("users").doc(cleanUid).set({
+        ...(resolvedAffParent ? { affiliateParent: resolvedAffParent } : {}),
+        ...(resolvedParentId ? { parentId: resolvedParentId } : {}),
+        ...(resolvedRefCode ? { referralCode: resolvedRefCode } : {})
+      }, { merge: true }).catch(() => {});
+
+      if (resolvedAffParent) {
+        const affObj = findAffiliateByCodeOrUsername(resolvedAffParent);
+        if (affObj) {
+          db.collection("affiliates").doc(affObj.username).set({
+            totalReferrals: affObj.totalReferrals || 1
+          }, { merge: true }).catch(() => {});
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      affiliateParent: resolvedAffParent,
+      parentId: resolvedParentId,
+      referralCode: resolvedRefCode
+    });
+  } catch (err: any) {
+    console.error("Track signup error:", err);
+    return res.status(500).json({ success: false, error: err?.message });
+  }
+});
+
+// Normal user referrals lookup fallback
+app.get("/api/user-referrals", async (req, res) => {
+  try {
+    const uid = String(req.query.uid || "").trim();
+    const username = String(req.query.username || "").trim().toLowerCase();
+    if (!uid && !username) {
+      return res.json({ success: true, referrals: [] });
+    }
+    const store = getLocalUsersStore();
+    const seen = new Set<string>();
+    const list: any[] = [];
+    const addIfMatch = (u: any, fallbackId?: string) => {
+      if (!u) return;
+      const uUid = String(u.uid || u.id || fallbackId || "").trim();
+      if (!uUid || uUid === uid || seen.has(uUid)) return;
+      const pid = String(u.parentId || "").trim();
+      const rc = String(u.referralCode || "").trim().toLowerCase();
+      if ((uid && pid === uid) || (username && rc === username)) {
+        seen.add(uUid);
+        list.push({
+          id: uUid,
+          uid: uUid,
+          username: u.username || uUid,
+          totalDeposited: Number(u.totalDeposited || 0),
+          registrationDate: u.registrationDate || u.createdAt || ""
+        });
+      }
+    };
+    for (const [k, u] of Object.entries<any>(store)) addIfMatch(u, k);
+    for (const u of cachedUsersList) addIfMatch(u);
+    return res.json({ success: true, referrals: list });
+  } catch (err: any) {
+    return res.json({ success: false, referrals: [] });
+  }
+});
 
 // Affiliate Registration Endpoint
 app.post("/api/affiliate/register", async (req, res) => {
@@ -1452,12 +2013,21 @@ app.post("/api/affiliate/register", async (req, res) => {
       return res.status(400).json({ success: false, error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
     }
 
+    const existingLocal = findAffiliateByCodeOrUsername(cleanUser);
+    if (existingLocal && String(existingLocal.username || "").toLowerCase() === cleanUser.toLowerCase()) {
+      return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অন্য একটি ইউজারনেম দিন।" });
+    }
+
     const refCode = buildAffiliateCode(cleanUser);
+    const hashedPassword = hashAffiliatePassword(cleanPassword);
+    const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    const refLinkHost = reqHost && !reqHost.includes("sn777.site") ? `https://${reqHost}` : "https://sn777.site";
+
     const affDoc = {
       username: cleanUser,
       email: cleanEmail,
       phone: stdPhone,
-      password: cleanPassword,
+      password: hashedPassword,
       role: "affiliate",
       createdAt: new Date().toISOString(),
       refCode,
@@ -1471,18 +2041,14 @@ app.post("/api/affiliate/register", async (req, res) => {
       commissionRate: 50,
       minWithdraw: 500,
       status: "active",
-      refLink: `https://sn777.site?ref=${refCode}`,
+      refLink: `${refLinkHost}/?ref=${refCode}`,
       withdrawals: [],
       commissions: []
     };
 
-    if (affiliateMemoryStore.has(cleanUser.toLowerCase())) {
-      return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অন্য একটি ইউজারনেম দিন।" });
-    }
-
     try {
       const adminApp = getFirebaseAdmin();
-      if (adminApp) {
+      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
         const db = adminApp.firestore();
         const existSnap = await db.collection("affiliates").where("username", "==", cleanUser).limit(1).get().catch(() => null);
         if (existSnap && !existSnap.empty) {
@@ -1494,7 +2060,7 @@ app.post("/api/affiliate/register", async (req, res) => {
       console.warn("Firestore affiliate save warning:", dbErr);
     }
 
-    affiliateMemoryStore.set(cleanUser.toLowerCase(), affDoc);
+    saveAffiliateRecord(affDoc);
 
     const { password: _pw, ...safeAff } = affDoc;
     return res.json({
@@ -1517,15 +2083,17 @@ app.post("/api/affiliate/login", async (req, res) => {
     }
     const cleanUser = String(username).trim();
     const cleanPassword = String(password).trim();
+    const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    const refLinkHost = reqHost && !reqHost.includes("sn777.site") ? `https://${reqHost}` : "https://sn777.site";
 
     try {
       const adminApp = getFirebaseAdmin();
-      if (adminApp) {
+      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
         const db = adminApp.firestore();
         const doc = await db.collection("affiliates").doc(cleanUser).get().catch(() => null);
         if (doc && doc.exists) {
           const data: any = doc.data() || {};
-          if (data.password && data.password !== cleanPassword) {
+          if (data.password && !verifyAffiliatePassword(cleanPassword, String(data.password))) {
             return res.status(400).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
           }
           const refCode = data.refCode || buildAffiliateCode(cleanUser);
@@ -1533,42 +2101,51 @@ app.post("/api/affiliate/login", async (req, res) => {
           const normalized = {
             ...safeData,
             refCode,
-            refLink: data.refLink || `https://sn777.site?ref=${refCode}`
+            refLink: `${refLinkHost}/?ref=${refCode}`
           };
-          affiliateMemoryStore.set(cleanUser.toLowerCase(), { ...data, refCode });
+          saveAffiliateRecord({ ...data, username: data.username || cleanUser, refCode });
           return res.json({ success: true, affiliate: normalized });
         }
       }
     } catch (e) {}
 
-    const mem = affiliateMemoryStore.get(cleanUser.toLowerCase());
-    if (mem) {
-      if (mem.password && mem.password !== cleanPassword) {
+    const localAff = findAffiliateByCodeOrUsername(cleanUser);
+    if (localAff) {
+      if (localAff.password && !verifyAffiliatePassword(cleanPassword, String(localAff.password))) {
         return res.status(400).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
       }
-      const { password: _pw, ...safeMem } = mem;
-      return res.json({ success: true, affiliate: safeMem });
+      const { password: _pw, ...safeMem } = localAff;
+      return res.json({
+        success: true,
+        affiliate: {
+          ...safeMem,
+          refLink: `${refLinkHost}/?ref=${safeMem.refCode || buildAffiliateCode(cleanUser)}`
+        }
+      });
     }
 
-    // Fallback creation-less login response for seamless session hydration
+    // Fallback creation-less login response & persist for referral tracking
     const refCode = buildAffiliateCode(cleanUser);
+    const hydrated = saveAffiliateRecord({
+      username: cleanUser,
+      role: "affiliate",
+      password: hashAffiliatePassword(cleanPassword),
+      refCode,
+      refLink: `${refLinkHost}/?ref=${refCode}`,
+      earnings: 0,
+      totalEarnings: 0,
+      withdrawableBalance: 0,
+      totalWithdrawn: 0,
+      totalReferrals: 0,
+      activeReferrals: 0,
+      referredDepositTotal: 0,
+      commissionRate: 50,
+      minWithdraw: 500
+    });
+    const { password: _pw, ...safeHydrated } = hydrated;
     return res.json({
       success: true,
-      affiliate: {
-        username: cleanUser,
-        role: "affiliate",
-        refCode,
-        refLink: `https://sn777.site?ref=${refCode}`,
-        earnings: 0,
-        totalEarnings: 0,
-        withdrawableBalance: 0,
-        totalWithdrawn: 0,
-        totalReferrals: 0,
-        activeReferrals: 0,
-        referredDepositTotal: 0,
-        commissionRate: 50,
-        minWithdraw: 500
-      }
+      affiliate: safeHydrated
     });
   } catch (err: any) {
     console.error("Affiliate login error:", err);
@@ -1583,124 +2160,12 @@ app.get("/api/affiliate/dashboard/:username", async (req, res) => {
     if (!cleanUser) {
       return res.status(400).json({ success: false, error: "Invalid username" });
     }
-
-    let affData: any = affiliateMemoryStore.get(cleanUser.toLowerCase()) || null;
-    let referralsList: any[] = [];
-    let withdrawalsList: any[] = [];
-
-    const adminApp = getFirebaseAdmin();
-    if (adminApp) {
-      const db = adminApp.firestore();
-      const affDocSnap = await db.collection("affiliates").doc(cleanUser).get().catch(() => null);
-      if (affDocSnap && affDocSnap.exists) {
-        affData = { ...affDocSnap.data(), username: cleanUser };
-      }
-
-      const refCode = affData?.refCode || buildAffiliateCode(cleanUser);
-
-      // Query users referred by this affiliate
-      const [byAffParent, byParentId] = await Promise.all([
-        db.collection("users").where("affiliateParent", "==", cleanUser).limit(200).get().catch(() => null),
-        db.collection("users").where("parentId", "==", cleanUser).limit(200).get().catch(() => null)
-      ]);
-
-      const seenUids = new Set<string>();
-      const pushRefDoc = (docSnap: any) => {
-        if (!docSnap || seenUids.has(docSnap.id)) return;
-        seenUids.add(docSnap.id);
-        const u = docSnap.data() || {};
-        const deposited = Number(u.totalDeposited || 0);
-        referralsList.push({
-          uid: docSnap.id,
-          username: u.username || docSnap.id,
-          registeredAt: u.registrationDate || new Date().toISOString(),
-          deposited,
-          commissionEarned: Number((deposited * 0.5).toFixed(2)),
-          status: deposited > 0 ? "active" : "registered"
-        });
-      };
-
-      if (byAffParent && !byAffParent.empty) byAffParent.docs.forEach(pushRefDoc);
-      if (byParentId && !byParentId.empty) byParentId.docs.forEach(pushRefDoc);
-
-      // Query affiliate withdrawals
-      const wdSnap = await db.collection("affiliate_withdrawals").where("affiliateUsername", "==", cleanUser).limit(50).get().catch(() => null);
-      if (wdSnap && !wdSnap.empty) {
-        withdrawalsList = wdSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-        withdrawalsList.sort((a: any, b: any) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
-      }
-
-      if (!affData) {
-        affData = { username: cleanUser, refCode };
-      }
-    }
-
-    const refCode = affData?.refCode || buildAffiliateCode(cleanUser);
-    const storedWithdrawals = Array.isArray(affData?.withdrawals) ? affData.withdrawals : [];
-    const mergedWithdrawals = withdrawalsList.length > 0 ? withdrawalsList : storedWithdrawals;
-
-    const totalReferrals = Math.max(referralsList.length, Number(affData?.totalReferrals || 0));
-    const activeReferrals = referralsList.filter(r => r.deposited > 0).length;
-    const activePercent = totalReferrals > 0 ? Math.round((activeReferrals / totalReferrals) * 100) : 0;
-
-    const todayStr = new Date().toISOString().split("T")[0];
-    const newToday = referralsList.filter(r => String(r.registeredAt || "").startsWith(todayStr)).length;
-
-    const referredDepositTotal = referralsList.reduce((acc, r) => acc + Number(r.deposited || 0), 0);
-    const computedEarnings = Number((referredDepositTotal * 0.5).toFixed(2));
-    const totalEarnings = Math.max(computedEarnings, Number(affData?.totalEarnings ?? affData?.earnings ?? 0));
-    const totalWithdrawn = mergedWithdrawals.reduce((acc: number, w: any) => w.status !== "rejected" ? acc + Number(w.amount || 0) : acc, 0) || Number(affData?.totalWithdrawn || 0);
-    const withdrawableBalance = Math.max(0, Number((totalEarnings - totalWithdrawn).toFixed(2)));
-
-    const commissionsList = referralsList
-      .filter(r => r.deposited > 0)
-      .map((r, i) => ({
-        id: "comm-" + i,
-        username: r.username,
-        depositAmount: r.deposited,
-        commissionAmount: r.commissionEarned,
-        date: r.registeredAt,
-        note: "50% Deposit Commission"
-      }));
-
-    // Build 14-day series
-    const performance14Days: any[] = [];
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
-      const isoPrefix = d.toISOString().split("T")[0];
-      const dd = String(d.getDate()).padStart(2, "0");
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dayRefs = referralsList.filter(r => String(r.registeredAt || "").startsWith(isoPrefix));
-      const dayEarn = dayRefs.reduce((s, r) => s + Number(r.commissionEarned || 0), 0);
-      performance14Days.push({
-        dateLabel: `${dd}/${mm}`,
-        earnings: Number(dayEarn.toFixed(2)),
-        referrals: dayRefs.length
-      });
-    }
-
+    const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    const originHost = reqHost ? `https://${reqHost}` : "https://sn777.site";
+    const dashboard = await computeAffiliateDashboardData(cleanUser, originHost);
     return res.json({
       success: true,
-      dashboard: {
-        username: cleanUser,
-        email: affData?.email || `${cleanUser.toLowerCase()}@affiliate.sn777.com`,
-        refCode,
-        refLink: `https://sn777.site?ref=${refCode}`,
-        commissionRate: 50,
-        minWithdraw: 500,
-        withdrawableBalance,
-        totalEarnings,
-        totalWithdrawn,
-        totalReferrals,
-        activeReferrals,
-        activePercent,
-        newToday,
-        referredDepositTotal,
-        performance14Days,
-        referrals: referralsList,
-        commissions: commissionsList,
-        withdrawals: mergedWithdrawals
-      }
+      dashboard
     });
   } catch (err: any) {
     console.error("Affiliate dashboard error:", err);
@@ -1718,31 +2183,29 @@ app.post("/api/affiliate/change-password", async (req, res) => {
       return res.status(400).json({ success: false, error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
     }
 
-    const mem = affiliateMemoryStore.get(cleanUser.toLowerCase());
-    if (mem && currentPassword && mem.password && mem.password !== currentPassword) {
+    const localAff = findAffiliateByCodeOrUsername(cleanUser);
+    if (localAff && currentPassword && localAff.password && !verifyAffiliatePassword(currentPassword, String(localAff.password))) {
       return res.status(400).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
     }
 
+    const hashed = hashAffiliatePassword(cleanNew);
     try {
       const adminApp = getFirebaseAdmin();
-      if (adminApp) {
+      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
         const db = adminApp.firestore();
         const docRef = db.collection("affiliates").doc(cleanUser);
         const snap = await docRef.get().catch(() => null);
         if (snap && snap.exists) {
           const data: any = snap.data();
-          if (currentPassword && data?.password && data.password !== currentPassword) {
+          if (currentPassword && data?.password && !verifyAffiliatePassword(currentPassword, String(data.password))) {
             return res.status(400).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
           }
-          await docRef.set({ password: cleanNew }, { merge: true }).catch(() => {});
+          await docRef.set({ password: hashed }, { merge: true }).catch(() => {});
         }
       }
     } catch (e) {}
 
-    if (mem) {
-      mem.password = cleanNew;
-      affiliateMemoryStore.set(cleanUser.toLowerCase(), mem);
-    }
+    saveAffiliateRecord({ ...(localAff || { username: cleanUser }), password: hashed });
 
     return res.json({ success: true, message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!" });
   } catch (err: any) {
@@ -1769,6 +2232,11 @@ app.post("/api/affiliate/withdraw", async (req, res) => {
       return res.status(400).json({ success: false, error: "সঠিক ওয়ালেট/মোবাইল নাম্বার প্রদান করুন।" });
     }
 
+    const dash = await computeAffiliateDashboardData(cleanUser);
+    if (dash.withdrawableBalance < amt) {
+      return res.status(400).json({ success: false, error: "আপনার উত্তোলনযোগ্য ব্যালেন্স পর্যাপ্ত নয়।" });
+    }
+
     const wdRecord = {
       id: "aff_wd_" + Date.now(),
       affiliateUsername: cleanUser,
@@ -1781,34 +2249,24 @@ app.post("/api/affiliate/withdraw", async (req, res) => {
 
     try {
       const adminApp = getFirebaseAdmin();
-      if (adminApp) {
+      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
         const db = adminApp.firestore();
         const docRef = db.collection("affiliates").doc(cleanUser);
-        const snap = await docRef.get().catch(() => null);
-        const affData: any = snap && snap.exists ? snap.data() : {};
-        const avail = Number(affData?.withdrawableBalance ?? affData?.earnings ?? 0);
-        if (avail < amt) {
-          return res.status(400).json({ success: false, error: "আপনার উত্তোলনযোগ্য ব্যালেন্স পর্যাপ্ত নয়।" });
-        }
-        await db.collection("affiliate_withdrawals").doc(wdRecord.id).set(wdRecord);
+        await db.collection("affiliate_withdrawals").doc(wdRecord.id).set(wdRecord).catch(() => {});
         await docRef.set({
-          totalWithdrawn: Number(affData?.totalWithdrawn || 0) + amt,
-          withdrawableBalance: Math.max(0, avail - amt)
+          totalWithdrawn: dash.totalWithdrawn + amt,
+          withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt)
         }, { merge: true }).catch(() => {});
       }
     } catch (e) {}
 
-    const mem = affiliateMemoryStore.get(cleanUser.toLowerCase());
-    if (mem) {
-      const avail = Number(mem.withdrawableBalance ?? mem.earnings ?? 0);
-      if (avail < amt) {
-        return res.status(400).json({ success: false, error: "আপনার উত্তোলনযোগ্য ব্যালেন্স পর্যাপ্ত নয়।" });
-      }
-      mem.totalWithdrawn = Number(mem.totalWithdrawn || 0) + amt;
-      mem.withdrawableBalance = Math.max(0, avail - amt);
-      mem.withdrawals = [wdRecord, ...(Array.isArray(mem.withdrawals) ? mem.withdrawals : [])];
-      affiliateMemoryStore.set(cleanUser.toLowerCase(), mem);
-    }
+    const localAff = findAffiliateByCodeOrUsername(cleanUser) || { username: cleanUser };
+    saveAffiliateRecord({
+      ...localAff,
+      totalWithdrawn: dash.totalWithdrawn + amt,
+      withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt),
+      withdrawals: [wdRecord, ...(Array.isArray(localAff.withdrawals) ? localAff.withdrawals : [])]
+    });
 
     return res.json({ success: true, message: "উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে!", withdrawal: wdRecord });
   } catch (err: any) {
@@ -3506,6 +3964,28 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
     console.log(`[approveAndCreditDeposit] Deposit ${finalOrderNo} marked approved (serverBalanceUpdated=${serverBalanceUpdated}, needsClientCredit=${needsClientCredit}).`);
   } catch (syncErr) {
     console.warn("[approveAndCreditDeposit] Firestore sync error:", syncErr);
+  }
+
+  // Sync affiliate commission stats when a referred user's deposit is approved
+  try {
+    const localUsers = getLocalUsersStore();
+    const uRec = (finalUid && localUsers[finalUid]) || (candidateUsername && localUsers[candidateUsername.toLowerCase()]) || null;
+    const affParent = String(uRec?.affiliateParent || "").trim();
+    if (affParent) {
+      const dash = await computeAffiliateDashboardData(affParent);
+      const affObj = findAffiliateByCodeOrUsername(affParent) || { username: affParent, refCode: buildAffiliateCode(affParent) };
+      saveAffiliateRecord({
+        ...affObj,
+        totalReferrals: dash.totalReferrals,
+        activeReferrals: dash.activeReferrals,
+        referredDepositTotal: dash.referredDepositTotal,
+        totalEarnings: dash.totalEarnings,
+        earnings: dash.totalEarnings,
+        withdrawableBalance: dash.withdrawableBalance
+      });
+    }
+  } catch (affErr) {
+    console.warn("[approveAndCreditDeposit] Affiliate stat sync warning:", affErr);
   }
 
   return updatedLocal;

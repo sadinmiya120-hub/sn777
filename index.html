@@ -83,8 +83,8 @@
     </script>
     <script type="text/javascript">
       (function() {
-        var TARGET_SW_VER = "v=1795612000000";
-        var TARGET_CACHE_PREFIX = "sn777-v142";
+        var TARGET_SW_VER = "v=1795613000000";
+        var TARGET_CACHE_PREFIX = "sn777-v143";
         try {
           if ("caches" in window) {
             caches.keys().then(function(keys) {
@@ -140,7 +140,7 @@
     <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
     <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
     <link rel="preload" href="/assets/index-C0XgLZC6-v3.css" as="style" />
-    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1795612000000" />
+    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1795613000000" />
     <link rel="preload" as="image" href="/assets/banners/b1.webp" />
     <link rel="preload" as="image" href="/assets/banners/b_1794687569963.webp" />
     <meta charset="UTF-8" />
@@ -303,7 +303,7 @@
           firestoreDatabaseId: "(default)"
         };
       </script>
-      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1795612000000"></script>
+      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1795613000000"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-C0XgLZC6-v3.css">
   <style id="sn777-payment-styles">
 /* MODERN FINTECH DEPOSIT CASHIER & METHOD SELECTOR STYLES */
@@ -1945,7 +1945,7 @@ window.showSnNoticeModal = function(customMsg) {
       // Register Service Worker & Self-Heal Caches
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js?v=1795612000000', { scope: '/' })
+          navigator.serviceWorker.register('/sw.js?v=1795613000000', { scope: '/' })
             .then(function(reg) {
               if (reg && typeof reg.update === 'function') {
                 reg.update().catch(function() {});
