@@ -4101,7 +4101,7 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           totalDeposited: curDep,
           totalDeposit: curDep,
           deposit: curDep,
-          withdrawEnabled: (curDep >= 940 && curCount >= 2),
+          withdrawEnabled: (curDep >= 550 && curCount >= 1),
           updatedAt: new Date().toISOString()
         };
 
@@ -4133,7 +4133,7 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           totalDeposited: curDep,
           totalDeposit: curDep,
           deposit: curDep,
-          withdrawEnabled: (curDep >= 940 && curCount >= 2),
+          withdrawEnabled: (curDep >= 550 && curCount >= 1),
           updatedAt: new Date().toISOString()
         };
         if (defaultDb) {

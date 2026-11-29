@@ -288,5 +288,33 @@
     "updatedAt": "2026-11-10T08:44:58.364Z",
     "totalDeposited": 0,
     "approvedDepositsCount": 0
+  },
+  "R5zgj5NTf1eIbvtA6P7Hfze5inx1": {
+    "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "username": "SKSUYA",
+    "balance": "2077.00",
+    "updatedAt": "2026-11-29T08:58:02.058Z",
+    "inviteCode": "sn_4GSPQZL",
+    "rewardTier": 0,
+    "id": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
+  },
+  "r5zgj5ntf1eibvta6p7hfze5inx1": {
+    "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "username": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "balance": "2077.00",
+    "updatedAt": "2026-11-29T08:20:07.049Z"
+  },
+  "sksuya": {
+    "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "username": "SKSUYA",
+    "balance": "2077.00",
+    "updatedAt": "2026-11-29T08:58:02.058Z",
+    "inviteCode": "sn_4GSPQZL",
+    "rewardTier": 0,
+    "id": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
   }
 }
