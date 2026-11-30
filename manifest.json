@@ -11,13 +11,13 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgb5oKSfVei2lIiOLewTPVVES1KI5VX0lLd5hyphenhyphenwXImIDb3lGmEHj2B-BAagrvZ00scvGmVQinhv1YvWxLNRpPkMSSw-XSgKU1lyTOSJMPWwEKuo5K7WeRaDsF0IdA2fqvjNPpy0J3BKi9L9yxY3OQfaZRS_OARVdHBnN0VGExMn77dxLwxPCPNn-gTqvp_H/s1290/Gallery_1783869640543.png",
+      "src": "/assets/images/sn777_site_logo_192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgb5oKSfVei2lIiOLewTPVVES1KI5VX0lLd5hyphenhyphenwXImIDb3lGmEHj2B-BAagrvZ00scvGmVQinhv1YvWxLNRpPkMSSw-XSgKU1lyTOSJMPWwEKuo5K7WeRaDsF0IdA2fqvjNPpy0J3BKi9L9yxY3OQfaZRS_OARVdHBnN0VGExMn77dxLwxPCPNn-gTqvp_H/s1290/Gallery_1783869640543.png",
+      "src": "/assets/images/sn777_site_logo.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

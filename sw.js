@@ -1,10 +1,13 @@
-const CACHE_NAME = "sn777-v160-responsive";
+const CACHE_NAME = "sn777-v161-responsive";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
   "/assets/index-C0XgLZC6-v3.css",
-  "/assets/index-sn777-v13-nagad.js?v=1795631000000",
+  "/assets/index-sn777-v13-nagad.js?v=1795632000000",
+  "/assets/images/sn777_site_logo.webp",
+  "/assets/images/sn777_site_logo_192.png",
+  "/assets/images/sn777_site_logo.png",
   "/assets/images/auto_pay_icon.jpg",
   "/assets/images/gateway_pay_icon.jpg",
   "/assets/live_chat_logo.webp",
