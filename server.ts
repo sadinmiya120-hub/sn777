@@ -441,28 +441,18 @@ app.post("/api/reset-password", async (req, res) => {
   try {
     
       const adminApp = getFirebaseAdmin();
-    const { phone, newPassword, username, dialCode } = req.body;
+    const { phone, newPassword, username } = req.body;
 
     if (!phone || !newPassword || !username) {
       return res.status(400).json({ error: "Missing phone, newPassword, or username" });
     }
 
-    const rawPhone = String(phone).trim();
-    const cleanDigits = rawPhone.replace(/\D/g, "").replace(/^0+/, "");
-    const activeDial = String(dialCode || "+880").trim();
-    const candidates = Array.from(new Set([
-      rawPhone,
-      `${activeDial} ${cleanDigits}`,
-      `${activeDial} ${rawPhone}`,
-      `+880 ${rawPhone}`,
-      `+880 ${cleanDigits}`,
-      `+91 ${cleanDigits}`
-    ])).filter(Boolean).slice(0, 10);
-
+    const formattedPhone = `+880 ${phone}`;
+    
     // We need to find the user in Firestore users collection
     const db = adminApp.firestore();
     const usersRef = db.collection("users");
-    const snapshot = await usersRef.where("phone", "in", candidates).get();
+    const snapshot = await usersRef.where("phone", "==", formattedPhone).get();
     
     if (snapshot.empty) {
       return res.status(404).json({ error: "User not found with this phone number." });
@@ -6006,6 +5996,7 @@ app.post("/api/gopay/test-capture", async (req, res) => {
   try {
     const {
       trade_amount,
+      amount: bodyAmount,
       pay_type,
       goods_name,
       order_no,
@@ -6016,15 +6007,25 @@ app.post("/api/gopay/test-capture", async (req, res) => {
       order_date
     } = req.body || {};
 
+    const isAllowedUrl = (u: any) => {
+      try {
+        const parsed = new URL(String(u || "").trim());
+        const h = parsed.hostname.toLowerCase();
+        return parsed.protocol === "https:" && (h === "sn777.site" || h === "www.sn777.site" || h.endsWith(".run.app"));
+      } catch {
+        return false;
+      }
+    };
+
     const payload = buildGoPayPayload({
       app_id: GOPAY_APP_ID,
       secret_key: GOPAY_SECRET_KEY,
       order_no: mch_order_no || order_no || generateCleanOrderId(),
-      trade_amount: trade_amount ?? 500,
+      trade_amount: trade_amount ?? bodyAmount ?? 500,
       pay_type: pay_type || "2202",
       goods_name: goods_name || "BKASH",
-      notify_url: notify_url || "https://sn777.site/gopay_notify.php",
-      page_url: page_url || "https://sn777.site/return",
+      notify_url: isAllowedUrl(notify_url) ? String(notify_url).trim() : "https://sn777.site/gopay_notify.php",
+      page_url: isAllowedUrl(page_url) ? String(page_url).trim() : "https://sn777.site/return",
       mch_return_msg: mch_return_msg || "test_user_101",
       order_date
     });
@@ -6135,7 +6136,7 @@ app.post("/api/gopay/simulate-webhook", async (req, res) => {
 // POST/GET /pay.php, /gopay_pay.php, /api/create-payment, /api/gopay/pay
 app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", "/api/gopay/deposit"], async (req, res) => {
   try {
-    let rawUid = String(req.query.uid || req.body?.uid || req.query.username || req.body?.username || req.query.mch_return_msg || req.body?.mch_return_msg || "").trim();
+    let rawUid = String(req.query.uid || req.body?.uid || req.query.username || req.body?.username || "").trim();
     if (!rawUid) {
       rawUid = "user_" + Date.now();
     }
@@ -6188,40 +6189,42 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
     }
 
     const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    const rawHostName = rawHost.split(":")[0].toLowerCase();
+    const isTrustedHost = (h: string) => {
+      const host = String(h || "").toLowerCase();
+      return host === "sn777.site" || host === "www.sn777.site" || host.endsWith(".run.app");
+    };
+    const isTrustedOriginUrl = (u: string) => {
+      try {
+        const parsed = new URL(u);
+        if (parsed.protocol !== "https:") return false;
+        const h = parsed.hostname.toLowerCase();
+        return isTrustedHost(h) || (Boolean(rawHostName) && h === rawHostName && !/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h));
+      } catch {
+        return false;
+      }
+    };
     const rawOrigin = String(req.headers.origin || req.headers.referer || "").trim();
     const isAiStudioPreview = rawHost.includes("ais-dev-") || rawHost.includes("ais-pre-") || rawOrigin.includes("ais-dev-") || rawOrigin.includes("ais-pre-");
     let previewOrigin = "";
     if (isAiStudioPreview) {
-      if (rawHost.includes("ais-dev-") || rawHost.includes("ais-pre-")) {
+      if ((rawHost.includes("ais-dev-") || rawHost.includes("ais-pre-")) && isTrustedHost(rawHostName)) {
         previewOrigin = `https://${rawHost}`;
-      } else {
+      } else if (isTrustedOriginUrl(rawOrigin)) {
         try { previewOrigin = new URL(rawOrigin).origin; } catch (e) {}
       }
     }
 
-    const isLocalHost = !rawHost || rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1");
-    const isDevHost = rawHost.includes("ais-dev-");
-    const isPublicHost = Boolean(rawHost) && !isLocalHost && !isDevHost;
     const primaryDomainOrigin = "https://sn777.site";
-    const resolvedPageOrigin = previewOrigin || (isPublicHost ? `https://${rawHost}` : (isLocalHost && rawHost ? `http://${rawHost}` : primaryDomainOrigin));
+    const resolvedPageOrigin = previewOrigin || primaryDomainOrigin;
     const envAppOrigin = process.env.APP_URL ? String(process.env.APP_URL).trim().replace(/\/+$/, "") : "";
-    const publicNotifyOrigin = envAppOrigin || (isPublicHost ? `https://${rawHost}` : primaryDomainOrigin);
+    const publicNotifyOrigin = envAppOrigin || (rawHost.includes("ais-pre-") && isTrustedHost(rawHostName) ? `https://${rawHost}` : primaryDomainOrigin);
     const defaultNotifyUrl = process.env.GOPAY_NOTIFY_URL || `${publicNotifyOrigin}/gopay_notify.php`;
 
-    const isTrustedCallbackUrl = (u: string) => {
-      try {
-        const parsed = new URL(u);
-        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-        const h = parsed.hostname.toLowerCase();
-        return h === "sn777.site" || h.endsWith(".sn777.site") || h.endsWith(".run.app") || (rawHost && parsed.host === rawHost);
-      } catch (e) {
-        return false;
-      }
-    };
     const reqNotifyUrl = String(req.query.notify_url || req.body?.notify_url || "").trim();
     const reqPageUrl = String(req.query.page_url || req.body?.page_url || "").trim();
-    const notify_url = isTrustedCallbackUrl(reqNotifyUrl) ? reqNotifyUrl : defaultNotifyUrl;
-    const page_url = isTrustedCallbackUrl(reqPageUrl) ? reqPageUrl : `${resolvedPageOrigin}/return?order_no=${encodeURIComponent(order_no)}`;
+    const notify_url = isTrustedOriginUrl(reqNotifyUrl) ? reqNotifyUrl : defaultNotifyUrl;
+    const page_url = isTrustedOriginUrl(reqPageUrl) ? reqPageUrl : `${resolvedPageOrigin}/return?order_no=${encodeURIComponent(order_no)}`;
     const mch_return_msg = String(req.query.mch_return_msg || req.body?.mch_return_msg || rawUid).trim().substring(0, 64);
     const order_date = String(req.query.order_date || req.body?.order_date || formatGoPayOrderDate()).trim();
 
@@ -6367,13 +6370,17 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
           sign: gatewayResult.sign || gopayPayload.sign
         });
       }
+      let safePayUrl = "";
       try {
-        const parsedPayUrl = new URL(String(gatewayResult.payUrl));
-        if (parsedPayUrl.protocol === "https:" || parsedPayUrl.protocol === "http:") {
-          return res.redirect(parsedPayUrl.toString());
+        const parsedPay = new URL(String(gatewayResult.payUrl));
+        if (parsedPay.protocol === "https:" && (parsedPay.hostname === "go-pay.cyou" || parsedPay.hostname.endsWith(".go-pay.cyou"))) {
+          safePayUrl = parsedPay.toString();
         }
       } catch (e) {}
-      return res.send(renderCashierHtml(order_no, amount, rawMethod, rawUid));
+      if (!safePayUrl) {
+        return res.status(400).json({ respCode: "FAIL", success: false, tradeMsg: "Invalid gateway checkout URL", order_no });
+      }
+      return res.redirect(safePayUrl);
     } else {
       // Gateway limit error (e.g. ORDER_AMT_SINGLE_PEN_LIMIT:400-50001) or origin unreachable
       // Smoothly redirect API and browser requests to Cashier so 200/300 Tk deposits complete without error
@@ -6760,7 +6767,7 @@ app.all(["/gopay_notify.php", "/callback.php", "/notify.php", "/api/gopay-notify
     const isSuccess = tradeResult === "1";
 
     const order_no = String(rawData.mchOrderNo || rawData.mch_order_no || "").trim();
-    const amount = parseFloat(String(rawData.amount || rawData.oriAmount || rawData.trade_amount || rawData.tradeAmount || 0)) || 0;
+    const amount = parseFloat(String(rawData.amount ?? rawData.oriAmount ?? rawData.tradeAmount ?? rawData.trade_amount ?? 0)) || 0;
 
     const signMatches = Boolean(
       receivedSign &&
