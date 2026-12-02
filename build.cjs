@@ -68,6 +68,14 @@ try {
 }
 
 try {
+  if (fs.existsSync("./patch_crash_bet_lock.cjs")) {
+    require("./patch_crash_bet_lock.cjs");
+  }
+} catch (e) {
+  console.warn("Patch crash bet lock warning:", e.message);
+}
+
+try {
   if (fs.existsSync("./patch_gopay_gateway.cjs")) {
     require("./patch_gopay_gateway.cjs");
   }
