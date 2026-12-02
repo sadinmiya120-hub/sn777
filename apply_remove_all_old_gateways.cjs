@@ -22,7 +22,11 @@ const bkashLogo = "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi4
 
 const rocketLogo = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238c3494'/%3E%3Cpath d='M50 14L24 38l-10-4L50 14z' fill='%23ffffff'/%3E%3Cpath d='M50 14L38 50l-14-12L50 14z' fill='%23e9d5ff'/%3E%3Cpath d='M24 38l4 10 6-6-10-4z' fill='%23c084fc'/%3E%3C/svg%3E";
 
-const cleanBi = `const Bi=[{id:"nagad",name:"নগদ",color:"#f7941d",logo:"${nagadLogo}"},{id:"bkash",name:"বিকাশ",color:"#e2136e",logo:"${bkashLogo}"}]`;
+const usdtLogo = "/assets/images/usdt_logo.svg";
+const trc20Logo = "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiHxTVmsPhoRbueBw4UlOC24trYfdbAa8V_zAz6AoOAQD3vhfoxeSapZE0UNEOENAd9dyFA6tyQDPrpBR2P3q45b-pndVzH-kyZSrNUTxhc3nl40A_KpS_vAMNeQZE-R0dCOFydOz-JXDqcKbTNAR8WnCAdWbjXj6XBR3QS1c2tIq_2QWdOc0gqKg_HjgA9/s785/Screenshot_20261130-205654~2.jpg";
+const erc20Logo = "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjCwKA2RJeeYRTd1ua8octzL1kCkfG--Z26GWXtma0y8hYh72qlN1Q97jY5TrN-xwmnNI-MjPZl1RVDRUhPXMTQBsycDBqF1TZZ-4LA5TI2r89pGRoU3absxaMofPyyjzkoHhTumW-OnmDhQmniX8ATT5tqGRGTv6euLqUcKrIh5Fo9l3ukj30jhXKUq7c0/s196/download.jpeg";
+
+const cleanBi = `const Bi=[{id:"nagad",name:"নগদ",color:"#f7941d",logo:"${nagadLogo}"},{id:"bkash",name:"বিকাশ",color:"#e2136e",logo:"${bkashLogo}"},{id:"usdt",name:"USDT (TRC20)",color:"#26a17b",logo:"${trc20Logo}"},{id:"usdterc20",name:"USDT ERC20",color:"#26a17b",logo:"${erc20Logo}"}]`;
 
 const cleanAvailableMethods = `var availableMethods = [
     { id: "bkash", name: "বিকাশ", sub: "bKash Personal", color: "#e2136e", logo: "${bkashLogo}" },

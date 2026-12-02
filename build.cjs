@@ -22,6 +22,11 @@ function copyDir(src, dest) {
 console.log("[Build] 1. Syncing assets...");
 if (fs.existsSync("dist_backup")) {
   copyDir("dist_backup", "dist");
+}
+// Sync public/assets to dist/assets and dist_backup
+if (fs.existsSync("public/assets")) {
+  copyDir("public/assets", "dist/assets");
+  copyDir("public/assets", "dist_backup/assets");
 } else if (!fs.existsSync("dist")) {
   fs.mkdirSync("dist", { recursive: true });
 }
@@ -53,6 +58,14 @@ try {
   console.warn("Fix deposit balance warning:", e.message);
 }
 
+
+try {
+  if (fs.existsSync("./patch_currency_filter.cjs")) {
+    require("./patch_currency_filter.cjs");
+  }
+} catch (e) {
+  console.warn("Patch currency filter warning:", e.message);
+}
 
 try {
   if (fs.existsSync("./patch_gopay_gateway.cjs")) {

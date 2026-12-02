@@ -293,8 +293,8 @@
     "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
     "username": "SKSUYA",
     "balance": "2077.00",
-    "updatedAt": "2026-11-30T07:40:55.080Z",
-    "inviteCode": "sn_HTCQ0NT",
+    "updatedAt": "2026-12-02T08:14:28.235Z",
+    "inviteCode": "sn_QQ7F9AD",
     "rewardTier": 0,
     "id": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
     "totalDeposited": 0,
@@ -310,10 +310,38 @@
     "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
     "username": "SKSUYA",
     "balance": "2077.00",
-    "updatedAt": "2026-11-30T07:40:55.080Z",
-    "inviteCode": "sn_HTCQ0NT",
+    "updatedAt": "2026-12-02T08:14:28.235Z",
+    "inviteCode": "sn_QQ7F9AD",
     "rewardTier": 0,
     "id": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
+  },
+  "5em4fpgPvzdWTaL7yfYS6kZSwim2": {
+    "uid": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
+    "username": "Naddiya",
+    "balance": "777.00",
+    "updatedAt": "2026-12-01T09:26:07.986Z",
+    "inviteCode": "sn_NBJLIXW",
+    "rewardTier": 0,
+    "id": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
+  },
+  "5em4fpgpvzdwtal7yfys6kzswim2": {
+    "uid": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
+    "username": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
+    "balance": "777.00",
+    "updatedAt": "2026-12-01T08:27:19.019Z"
+  },
+  "naddiya": {
+    "uid": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
+    "username": "Naddiya",
+    "balance": "777.00",
+    "updatedAt": "2026-12-01T09:26:07.986Z",
+    "inviteCode": "sn_NBJLIXW",
+    "rewardTier": 0,
+    "id": "5em4fpgPvzdWTaL7yfYS6kZSwim2",
     "totalDeposited": 0,
     "approvedDepositsCount": 0
   }
