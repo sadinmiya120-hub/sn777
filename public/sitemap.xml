@@ -3,12 +3,13 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://sn777.site/</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://sn777.site/assets/images/sn777_site_logo.png</image:loc>
-      <image:title>Sn777.site Official Logo</image:title>
+      <image:loc>https://sn777.site/assets/images/sn777_site_logo.png?v=20261205</image:loc>
+      <image:title>Sn777.site Official Betting &amp; Gaming Logo</image:title>
+      <image:caption>Sn777.site – Best Online Betting Site Bangladesh</image:caption>
     </image:image>
   </url>
 </urlset>

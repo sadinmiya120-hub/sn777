@@ -10,4 +10,7 @@ Allow: /
 User-agent: Google-Favicon
 Allow: /
 
+User-agent: Bingbot
+Allow: /
+
 Sitemap: https://sn777.site/sitemap.xml

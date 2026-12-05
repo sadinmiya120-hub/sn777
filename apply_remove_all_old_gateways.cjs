@@ -22,7 +22,7 @@ const bkashLogo = "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi4
 
 const rocketLogo = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238c3494'/%3E%3Cpath d='M50 14L24 38l-10-4L50 14z' fill='%23ffffff'/%3E%3Cpath d='M50 14L38 50l-14-12L50 14z' fill='%23e9d5ff'/%3E%3Cpath d='M24 38l4 10 6-6-10-4z' fill='%23c084fc'/%3E%3C/svg%3E";
 
-const cleanBi = `const Bi=[{id:"nagad",name:"নগদ",color:"#f7941d",logo:"${nagadLogo}"},{id:"bkash",name:"বিকাশ",color:"#e2136e",logo:"${bkashLogo}"}]`;
+const cleanBi = `const Bi=[{id:"nagad",name:"নগদ",color:"#f7941d",logo:"${nagadLogo}"},{id:"bkash",name:"বিকাশ",color:"#e2136e",logo:"${bkashLogo}"},{id:"rocket",name:"রকেট",color:"#8c3494",logo:"${rocketLogo}"}]`;
 
 const cleanAvailableMethods = `var availableMethods = [
     { id: "bkash", name: "বিকাশ", sub: "bKash Personal", color: "#e2136e", logo: "${bkashLogo}" },
@@ -38,7 +38,7 @@ for (const relPath of filesToClean) {
   let modified = false;
 
   // 1. Clean Bi array (deposit methods)
-  const biRegex = /const\s+Bi\s*=\s*\[\s*\{\s*id\s*:\s*\"(?:bkash|nagad)\"[^\n]*?\}\s*\]([,;])/;
+  const biRegex = /const\s+Bi\s*=\s*\[\s*\{\s*id\s*:\s*\"(?:bkash|nagad|rocket)\"[^\n]*?\}\s*\]([,;])/;
   if (!content.includes(cleanBi) && biRegex.test(content)) {
     content = content.replace(biRegex, `${cleanBi}$1`);
     modified = true;

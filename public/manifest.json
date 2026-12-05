@@ -11,13 +11,13 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/assets/images/sn777_site_logo_192.png",
+      "src": "/assets/images/sn777_site_logo_192.png?v=20261205",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/images/sn777_site_logo.png",
+      "src": "/assets/images/sn777_site_logo.png?v=20261205",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

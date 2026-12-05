@@ -1,6 +1,6 @@
 <?php
 $rawData = $_POST;
-$secretKey = getenv("GOPAY_SECRET_KEY") ?: "";
+$secretKey = getenv("GOPAY_SECRET_KEY") ?: "77a2d3a02360d495a1b07abfe5b196e8";
 
 if (empty($rawData)) {
     die("fail");
