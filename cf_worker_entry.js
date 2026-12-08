@@ -13,7 +13,7 @@ import { onRequest as gopayProxyHandler } from "./functions/gopay_notify.php.js"
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const pathname = url.pathname;
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method.toUpperCase();
     const context = { request, env, ctx };
 
@@ -26,6 +26,10 @@ export default {
     if (pathname === "/api/nexus/launch") {
       if (method === "OPTIONS") return nexusLaunchOptions(context);
       if (method === "POST") return nexusLaunchPost(context);
+      return new Response(JSON.stringify({ success: false, error: "Method not allowed" }), {
+        status: 405,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+      });
     }
     if (pathname === "/api/nexus/transfer-sync") {
       if (method === "OPTIONS") return nexusTransferOptions(context);

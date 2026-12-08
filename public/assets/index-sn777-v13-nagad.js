@@ -7976,7 +7976,7 @@ function SnNexusGameOverlay(){
     setState({open:!0,game:g,loading:!0,launchUrl:"",error:"",reloadKey:Date.now(),walletMode:"seamless"});
     try{
       const lang=(typeof window!=="undefined"&&window.__snCurrentLang)||"en";
-      const r=await fetch("/api/nexus/launch",{
+      const reqInit={
         method:"POST",
         headers:{"Content-Type":"application/json"},
         signal:ctrl?ctrl.signal:undefined,
@@ -7988,7 +7988,12 @@ function SnNexusGameOverlay(){
           balance:meta.balance||"",
           lang
         })
-      });
+      };
+      let r=await fetch("/api/nexus/launch",reqInit);
+      if(r&&(r.status===404||r.status===502||r.status===503||r.status===504)){
+        await new Promise(res=>setTimeout(res,600));
+        r=await fetch("/api/nexus/launch",reqInit);
+      }
       if(timer)clearTimeout(timer);
       if(abortRef.current===ctrl)abortRef.current=null;
       let d=null;
