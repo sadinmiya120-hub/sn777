@@ -83,9 +83,8 @@
     </script>
     <script type="text/javascript">
       (function() {
-        window._snImgCache = window._snImgCache || new Set();
-        var TARGET_SW_VER = "v=1796360000000";
-        var TARGET_CACHE_PREFIX = "sn777-v185";
+        var TARGET_SW_VER = "v=1796210000000";
+        var TARGET_CACHE_PREFIX = "sn777-v170";
         try {
           if ("caches" in window) {
             caches.keys().then(function(keys) {
@@ -96,29 +95,20 @@
           }
           if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
             navigator.serviceWorker.getRegistrations().then(function(regs) {
-              var stale = regs.filter(function(reg) {
+              regs.forEach(function(reg) {
                 var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || "";
-                return scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1;
+                if (scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1) {
+                  reg.unregister().catch(function() {});
+                }
               });
-              if (stale.length > 0) {
-                Promise.all(stale.map(function(r) { return r.unregister().catch(function() {}); }))
-                  .finally(function() {
-                    try {
-                      if (!sessionStorage.getItem("sn777_sw_heal_v185")) {
-                        sessionStorage.setItem("sn777_sw_heal_v185", "1");
-                        window.location.reload();
-                      }
-                    } catch(e) {}
-                  });
-              }
             }).catch(function() {});
           }
         } catch(e) {}
         window.addEventListener("error", function(ev) {
           try {
             var msg = (ev && (ev.message || (ev.error && ev.error.message))) || "";
-            if (/SyntaxError|Unexpected token|is not defined/i.test(msg)) {
-              var guardKey = "sn777_syntax_heal_v173";
+            if (/SyntaxError|Unexpected token/i.test(msg)) {
+              var guardKey = "sn777_syntax_heal_v124";
               if (!sessionStorage.getItem(guardKey)) {
                 sessionStorage.setItem(guardKey, "1");
                 var tasks = [];
@@ -151,9 +141,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600;700&display=swap" />
     <link rel="preload" href="/assets/index-C0XgLZC6-v3.css" as="style" />
-    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1796360000000" />
-    <link rel="dns-prefetch" href="https://cdn-img.wkuytxcg8.com" />
-    <link rel="preconnect" href="https://cdn-img.wkuytxcg8.com" crossorigin />
+    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1796210000000" />
     <link rel="preload" as="image" href="/assets/images/sn777_site_logo.webp" />
     <link rel="preload" as="image" href="/assets/banners/b1.webp" />
     <link rel="preload" as="image" href="/assets/images/auto_pay_icon.jpg" />
@@ -461,7 +449,7 @@
           firestoreDatabaseId: "(default)"
         };
       </script>
-      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1796360000000"></script>
+      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1796210000000"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-C0XgLZC6-v3.css">
   <style id="sn777-payment-styles">
 /* MODERN FINTECH DEPOSIT CASHIER & METHOD SELECTOR STYLES */
@@ -535,7 +523,7 @@
 
 /* RESPONSIVE DESKTOP & MOBILE HARMONY */
 @media (min-width: 768px) {
-  .sn-auth-page, .sn-acc-page, .sn-pay-page-wrapper {
+  .sn-acc-page, .sn-pay-page-wrapper {
     max-width: 480px !important;
     margin: 0 auto !important;
     box-shadow: 0 10px 40px rgba(0,0,0,0.2) !important;
@@ -552,17 +540,17 @@
   }
   #root {
     width: 100% !important;
-    max-width: min(1160px, 100%) !important;
+    max-width: 480px !important;
     min-height: 100vh !important;
     position: relative !important;
     background: #f8fafc !important;
     box-shadow: 0 0 60px rgba(0,0,0,0.4) !important;
   }
   nav {
-    max-width: min(1160px, 100%) !important;
+    max-width: 480px !important;
     left: 50% !important;
     transform: translateX(-50%) !important;
-    border-radius: 0 0 20px 20px !important;
+    border-radius: 0 0 24px 24px !important;
   }
 }
 @media (max-width: 767px) {
@@ -575,281 +563,6 @@
     min-height: 100vh !important;
     background: #f8fafc !important;
   }
-}
-
-/* OFFICIAL NEXUSGGR GAME LOBBY STYLES */
-.sn-ng-lobby { width: 100%; background: #f1f5f9; }
-.sn-ng-catbar {
-  display: flex;
-  overflow-x: auto;
-  background: linear-gradient(180deg, #044c8c 0%, #033d73 100%);
-  color: #ffffff;
-  border-bottom: 1px solid rgba(255,255,255,0.12);
-  -webkit-overflow-scrolling: touch;
-}
-.sn-ng-catbtn {
-  flex: 0 0 auto;
-  min-width: 68px;
-  min-height: 56px;
-  padding: 7px 10px;
-  border: none;
-  background: transparent;
-  color: rgba(255,255,255,0.82);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  cursor: pointer;
-  position: relative;
-  transition: background 150ms ease, color 150ms ease;
-}
-.sn-ng-catbtn:hover { background: rgba(255,255,255,0.08); color: #ffffff; }
-.sn-ng-catbtn.active { background: #005aab; color: #ffffff; }
-.sn-ng-catbtn.active::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: #fbbf24;
-}
-.sn-ng-caticon { font-size: 19px; line-height: 1; }
-.sn-ng-catlabel { font-size: 10px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
-.sn-ng-toolbar {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sn-ng-searchrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sn-ng-searchwrap {
-  flex: 1;
-  min-width: 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.sn-ng-searchinput {
-  width: 100%;
-  height: 38px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 10px;
-  padding: 0 32px 0 34px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #0f172a;
-  background: #f8fafc;
-  outline: none;
-  box-sizing: border-box;
-  transition: border-color 150ms ease, background 150ms ease;
-}
-.sn-ng-searchinput:focus {
-  border-color: #044c8c;
-  background: #ffffff;
-}
-.sn-ng-syncbtn {
-  height: 38px;
-  padding: 0 11px;
-  border-radius: 10px;
-  border: 1.5px solid #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
-  font-size: 11px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 150ms ease, border-color 150ms ease;
-}
-.sn-ng-syncbtn:hover { background: #eff6ff; border-color: #93c5fd; color: #044c8c; }
-.sn-ng-syncbtn:disabled { opacity: 0.6; cursor: not-allowed; }
-.sn-ng-provbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  -webkit-overflow-scrolling: touch;
-}
-.sn-ng-provbtn {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  transition: all 140ms ease;
-}
-.sn-ng-provbtn:hover { border-color: #044c8c; color: #044c8c; }
-.sn-ng-provbtn.active {
-  background: #044c8c;
-  border-color: #044c8c;
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(4, 76, 140, 0.25);
-}
-.sn-ng-grid {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: 8px !important;
-  padding: 10px !important;
-  background: #f1f5f9 !important;
-  box-sizing: border-box !important;
-}
-@media (min-width: 640px) {
-  .sn-ng-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 12px !important;
-    padding: 14px !important;
-  }
-}
-@media (min-width: 768px) {
-  .sn-ng-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-    gap: 14px !important;
-    padding: 16px !important;
-  }
-}
-@media (min-width: 1024px) {
-  .sn-ng-grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    gap: 14px !important;
-    padding: 18px !important;
-  }
-}
-.sn-ng-card {
-  background: #ffffff !important;
-  border-radius: 12px !important;
-  border: 1px solid #e2e8f0 !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
-  overflow: hidden !important;
-  display: flex !important;
-  flex-direction: column !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  cursor: pointer !important;
-  text-align: center !important;
-  transition: transform 140ms ease, box-shadow 140ms ease !important;
-}
-.sn-ng-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12) !important;
-}
-.sn-ng-card:active { transform: scale(0.97); }
-.sn-ng-thumb {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  background: #e2e8f0;
-  overflow: hidden;
-  position: relative;
-}
-.sn-ng-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.sn-ng-fallback {
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(145deg, #0f172a 0%, #1e3a8a 60%, #0369a1 100%);
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
-  box-sizing: border-box;
-  gap: 4px;
-}
-.sn-ng-titlewrap {
-  width: 100%;
-  padding: 6px 5px 7px;
-  background: #ffffff;
-  border-top: 1px solid #f1f5f9;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-.sn-ng-title {
-  font-size: 10px;
-  font-weight: 700;
-  color: #0f172a;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-@media (min-width: 640px) {
-  .sn-ng-title { font-size: 11.5px; }
-  .sn-ng-titlewrap { min-height: 40px; padding: 7px 7px 8px; }
-}
-.sn-ng-footerbar {
-  padding: 6px 12px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  background: #f1f5f9;
-}
-.sn-ng-loadmore {
-  min-height: 40px;
-  padding: 8px 20px;
-  border-radius: 10px;
-  border: 1.5px solid #044c8c;
-  background: #ffffff;
-  color: #044c8c;
-  font-size: 12.5px;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(4, 76, 140, 0.10);
-}
-.sn-ng-loadmore:hover { background: #044c8c; color: #ffffff; }
-.sn-ng-loadmore:disabled { opacity: 0.6; cursor: not-allowed; }
-.sn-ng-skel {
-  background: #ffffff;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  overflow: hidden;
-}
-.sn-ng-skel-img {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
-  background-size: 200% 100%;
-  animation: snNgShimmer 1.2s infinite;
-}
-.sn-ng-skel-txt {
-  height: 12px;
-  margin: 10px 8px;
-  border-radius: 6px;
-  background: #e2e8f0;
-}
-@keyframes snNgShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
 }
 body.sn-funds-open .sn-side-dock,
 body.sn-payment-open .sn-side-dock,
@@ -867,8 +580,6 @@ body:has(#root .fixed.inset-0[class*="z-[3000]"]) .sn-side-dock,
 body:has(#root .fixed.inset-0[class*="z-[4000]"]) .sn-side-dock,
 body:has(#root .fixed.inset-0[class*="z-[6000]"]) .sn-side-dock,
 body:has(#root .fixed.inset-0[class*="z-[7000]"]) .sn-side-dock,
-body:has(#root .fixed.inset-0[class*="z-[99999]"]) .sn-side-dock,
-body:has(.sn-nexus-game-overlay) .sn-side-dock,
 body:has(#root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]) .sn-side-dock,
 body.sn-funds-open #snTgChatWindow,
 body.sn-payment-open #snTgChatWindow,
@@ -884,8 +595,6 @@ body:has(#root .fixed.inset-0[class*="z-[3000]"]) #snTgChatWindow,
 body:has(#root .fixed.inset-0[class*="z-[4000]"]) #snTgChatWindow,
 body:has(#root .fixed.inset-0[class*="z-[6000]"]) #snTgChatWindow,
 body:has(#root .fixed.inset-0[class*="z-[7000]"]) #snTgChatWindow,
-body:has(#root .fixed.inset-0[class*="z-[99999]"]) #snTgChatWindow,
-body:has(.sn-nexus-game-overlay) #snTgChatWindow,
 body:has(#root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]) #snTgChatWindow {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -3592,19 +3301,8 @@ body.sn-bank-modal-open .sn-side-dock {
     <script>
       // Register Service Worker & Self-Heal Caches
       if ('serviceWorker' in navigator) {
-        var swReloading = false;
-        navigator.serviceWorker.addEventListener('controllerchange', function() {
-          if (swReloading) return;
-          try {
-            if (!sessionStorage.getItem('sn777_sw_ctrl_v185')) {
-              sessionStorage.setItem('sn777_sw_ctrl_v185', '1');
-              swReloading = true;
-              window.location.reload();
-            }
-          } catch(e) {}
-        });
         window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js?v=1796360000000', { scope: '/' })
+          navigator.serviceWorker.register('/sw.js?v=1796210000000', { scope: '/' })
             .then(function(reg) {
               if (reg && typeof reg.update === 'function') {
                 reg.update().catch(function() {});
@@ -3614,13 +3312,13 @@ body.sn-bank-modal-open .sn-side-dock {
         });
       }
       try {
-        var APP_VER = "20261208_nexus_v185";
+        var APP_VER = "20261126_autopay_v142";
         if (localStorage.getItem("sn777_app_ver") !== APP_VER) {
           localStorage.setItem("sn777_app_ver", APP_VER);
           if ('caches' in window) {
             caches.keys().then(function(keys) {
               keys.forEach(function(k) {
-                if (!k.startsWith("sn777-v185")) caches.delete(k);
+                if (!k.startsWith("sn777-v133")) caches.delete(k);
               });
             });
           }
@@ -3787,8 +3485,6 @@ body.sn-bank-modal-open .sn-side-dock {
   body:has(#root .fixed.inset-0[class*="z-[4000]"]) .sn-side-dock,
   body:has(#root .fixed.inset-0[class*="z-[6000]"]) .sn-side-dock,
   body:has(#root .fixed.inset-0[class*="z-[7000]"]) .sn-side-dock,
-  body:has(#root .fixed.inset-0[class*="z-[99999]"]) .sn-side-dock,
-  body:has(.sn-nexus-game-overlay) .sn-side-dock,
   body:has(#root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]) .sn-side-dock,
   body.sn-funds-open #snTgChatWindow,
   body.sn-payment-open #snTgChatWindow,
@@ -3804,8 +3500,6 @@ body.sn-bank-modal-open .sn-side-dock {
   body:has(#root .fixed.inset-0[class*="z-[4000]"]) #snTgChatWindow,
   body:has(#root .fixed.inset-0[class*="z-[6000]"]) #snTgChatWindow,
   body:has(#root .fixed.inset-0[class*="z-[7000]"]) #snTgChatWindow,
-  body:has(#root .fixed.inset-0[class*="z-[99999]"]) #snTgChatWindow,
-  body:has(.sn-nexus-game-overlay) #snTgChatWindow,
   body:has(#root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]) #snTgChatWindow {
     opacity: 0 !important;
     pointer-events: none !important;
@@ -4895,7 +4589,7 @@ body.sn-bank-modal-open .sn-side-dock {
     function checkPaymentScreen() {
       var payEl = document.querySelector(".sn-pay-page-wrapper, .sn-pay-card, .sn-pay-topbar, [class*='sn-pay-card'], [class*='sn-pay-page']");
       var authEl = document.querySelector(".sn-auth-page");
-      var gameEl = document.querySelector('.sn-nexus-game-overlay, #root .fixed.inset-0[class*="z-[99999]"], #root .fixed.inset-0[class*="z-[1000]"], #root .fixed.inset-0[class*="z-[1100]"], #root .fixed.inset-0[class*="z-[2000]"], #root .fixed.inset-0[class*="z-[3000]"], #root .fixed.inset-0[class*="z-[4000]"], #root .fixed.inset-0[class*="z-[6000]"], #root .fixed.inset-0[class*="z-[7000]"], #root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]');
+      var gameEl = document.querySelector('#root .fixed.inset-0[class*="z-[1000]"], #root .fixed.inset-0[class*="z-[1100]"], #root .fixed.inset-0[class*="z-[2000]"], #root .fixed.inset-0[class*="z-[3000]"], #root .fixed.inset-0[class*="z-[4000]"], #root .fixed.inset-0[class*="z-[6000]"], #root .fixed.inset-0[class*="z-[7000]"], #root .fixed.inset-0[class*="z-[999999]"][class*="bg-[#060b13]"]');
       var dock = document.querySelector(".sn-side-dock");
       var chatWin = document.getElementById("snTgChatWindow");
       if (payEl) {
