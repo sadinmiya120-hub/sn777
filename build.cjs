@@ -34,6 +34,18 @@ if (fs.existsSync("_redirects")) {
   fs.copyFileSync("_redirects", "dist/_redirects");
 }
 
+// Ensure catalog is synced to dist/data and public/data
+try {
+  if (fs.existsSync("data/nexusggr_catalog.json")) {
+    fs.mkdirSync("dist/data", { recursive: true });
+    fs.mkdirSync("public/data", { recursive: true });
+    fs.copyFileSync("data/nexusggr_catalog.json", "dist/data/nexusggr_catalog.json");
+    fs.copyFileSync("data/nexusggr_catalog.json", "public/data/nexusggr_catalog.json");
+  }
+} catch (e) {
+  console.warn("Catalog sync warning:", e.message);
+}
+
 console.log("[Build] 2. Running patches...");
 try {
   if (fs.existsSync("./update_deposit_min_200.cjs")) {

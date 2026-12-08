@@ -7721,8 +7721,23 @@ function SnNexusLobby({cat,setCat,snT}){
   ];
   const loadProviders=R.useCallback(async()=>{
     try{
-      const r=await fetch("/api/nexus/providers");
-      const d=await r.json();
+      let d=null;
+      try{
+        const r=await fetch("/api/nexus/providers");
+        if(r.ok&&((r.headers.get("content-type")||"").includes("json")))d=await r.json();
+      }catch(_e){}
+      if(!d||!d.success){
+        let cat=window.__snCatalogCache;
+        if(!cat){
+          const cr=await fetch("/data/nexusggr_catalog.json");
+          if(cr.ok){cat=await cr.json();window.__snCatalogCache=cat;}
+        }
+        if(cat&&Array.isArray(cat.providers)){
+          const cc={all:cat.games.length};
+          for(const g of cat.games){const t=g.type||"slot";cc[t]=(cc[t]||0)+1;}
+          d={success:true,providers:cat.providers,categoryCounts:cc};
+        }
+      }
       if(d&&d.success){
         setProviders(Array.isArray(d.providers)?d.providers:[]);
         setCatCounts(d.categoryCounts||{});
@@ -7746,8 +7761,58 @@ function SnNexusLobby({cat,setCat,snT}){
         page:String(targetPage),
         limit:"60"
       });
-      const r=await fetch("/api/nexus/games?"+params.toString(),{signal});
-      const d=await r.json();
+      let d=null;
+      try{
+        const r=await fetch("/api/nexus/games?"+params.toString(),{signal});
+        if(r.ok&&((r.headers.get("content-type")||"").includes("json")))d=await r.json();
+      }catch(_e){}
+      if(!d||!d.success){
+        let cat=window.__snCatalogCache;
+        if(!cat){
+          const cr=await fetch("/data/nexusggr_catalog.json",{signal});
+          if(cr.ok){cat=await cr.json();window.__snCatalogCache=cat;}
+        }
+        if(cat&&Array.isArray(cat.games)){
+          const HOT_PRIORITY=["aviator","super ace","gates of olympus","sweet bonanza","fortune gems","money coming","crazy time","boxing king","fortune tiger","sugar rush"];
+          const getHotScore=g=>{
+            const nm=(g.game_name||"").toLowerCase();
+            if(nm==="aviator")return 2000;
+            if(nm==="super ace")return 1900;
+            if(nm==="gates of olympus")return 1800;
+            if(nm==="sweet bonanza")return 1700;
+            for(let i=0;i<HOT_PRIORITY.length;i++){
+              if(nm.includes(HOT_PRIORITY[i]))return 1000-i*10;
+            }
+            if(g.provider_code==="SPRIBE"||g.provider_code==="EVOLUTION")return 500;
+            if(g.provider_code==="JILI"||g.provider_code==="PGSOFT"||g.provider_code==="PRAGMATIC")return 300;
+            return 0;
+          };
+          let list=cat.games;
+          if(apiCat&&apiCat!=="all"&&apiCat!=="hot"){
+            list=list.filter(g=>(g.type||"").toLowerCase()===apiCat.toLowerCase());
+          }
+          if(selProv&&selProv!=="ALL"){
+            list=list.filter(g=>(g.provider_code||"").toUpperCase()===selProv);
+          }
+          if(debouncedQ){
+            const qLower=debouncedQ.toLowerCase();
+            list=list.filter(g=>((g.game_name||"").toLowerCase().includes(qLower)||(g.provider_name||"").toLowerCase().includes(qLower)||(g.game_code||"").toLowerCase().includes(qLower)));
+          }
+          if(apiCat==="hot"&&selProv==="ALL"&&!debouncedQ){
+            list=[...list].sort((a,b)=>getHotScore(b)-getHotScore(a));
+          }
+          const lim=60;
+          const off=(targetPage-1)*lim;
+          d={
+            success:true,
+            total:list.length,
+            page:targetPage,
+            limit:lim,
+            hasMore:off+lim<list.length,
+            games:list.slice(off,off+lim)
+          };
+        }
+      }
       if(!d||!d.success)throw new Error((d&&d.error)||"গেম লোড ব্যর্থ হয়েছে");
       const list=Array.isArray(d.games)?d.games:[];
       setGames(prev=>append?[...prev,...list]:list);
@@ -7840,9 +7905,39 @@ function SnNexusPopularStrip({snT,secHead}){
   const [items,setItems]=R.useState([]);
   R.useEffect(()=>{
     let dead=!1;
-    fetch("/api/nexus/games?category=hot&limit=10").then(r=>r.json()).then(d=>{
-      if(!dead&&d&&d.success&&Array.isArray(d.games))setItems(d.games);
-    }).catch(()=>{});
+    (async()=>{
+      try{
+        let d=null;
+        try{
+          const r=await fetch("/api/nexus/games?category=hot&limit=10");
+          if(r.ok&&((r.headers.get("content-type")||"").includes("json")))d=await r.json();
+        }catch(_e){}
+        if(!d||!d.success){
+          let cat=window.__snCatalogCache;
+          if(!cat){
+            const cr=await fetch("/data/nexusggr_catalog.json");
+            if(cr.ok){cat=await cr.json();window.__snCatalogCache=cat;}
+          }
+          if(cat&&Array.isArray(cat.games)){
+            const HOT_PRIORITY=["aviator","super ace","gates of olympus","sweet bonanza","fortune gems","money coming","crazy time","boxing king","fortune tiger","sugar rush"];
+            const getHotScore=g=>{
+              const nm=(g.game_name||"").toLowerCase();
+              if(nm==="aviator")return 2000;
+              if(nm==="super ace")return 1900;
+              if(nm==="gates of olympus")return 1800;
+              if(nm==="sweet bonanza")return 1700;
+              for(let i=0;i<HOT_PRIORITY.length;i++){
+                if(nm.includes(HOT_PRIORITY[i]))return 1000-i*10;
+              }
+              return 0;
+            };
+            const sorted=[...cat.games].sort((a,b)=>getHotScore(b)-getHotScore(a));
+            d={success:true,games:sorted.slice(0,10)};
+          }
+        }
+        if(!dead&&d&&d.success&&Array.isArray(d.games))setItems(d.games);
+      }catch(e){}
+    })();
     return ()=>{dead=!0};
   },[]);
   if(items.length===0)return null;

@@ -6958,9 +6958,9 @@ async function ensureNexusCatalogReady(): Promise<NexusCatalog> {
 
 const HOT_FEATURED_PRIORITY = [
   "aviator",
+  "super ace",
   "gates of olympus",
   "sweet bonanza",
-  "super ace",
   "fortune gems",
   "money coming",
   "crazy time",
@@ -6976,6 +6976,14 @@ const HOT_FEATURED_PRIORITY = [
 
 function getHotScore(game: { game_name: string; provider_code: string; type: string }): number {
   const name = game.game_name.toLowerCase();
+  if (name === "aviator") return 2000;
+  if (name === "super ace") return 1900;
+  if (name === "gates of olympus") return 1800;
+  if (name === "sweet bonanza") return 1700;
+  if (name === "crazy time") return 1600;
+  if (name === "fortune gems") return 1500;
+  if (name === "money coming") return 1400;
+
   for (let i = 0; i < HOT_FEATURED_PRIORITY.length; i++) {
     if (name.includes(HOT_FEATURED_PRIORITY[i])) return 1000 - i * 10;
   }
@@ -7823,6 +7831,23 @@ async function startServer() {
       }
     } catch (e) {}
     
+    next();
+  });
+
+  // Explicit static route for /data/:filename
+  app.get('/data/:filename', (req, res, next) => {
+    const filename = path.basename(req.params.filename);
+    const candidates = [
+      path.join(process.cwd(), 'data', filename),
+      path.join(publicPath, 'data', filename),
+      path.join(distPath, 'data', filename)
+    ];
+    const found = candidates.find(p => fs.existsSync(p));
+    if (found) {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.sendFile(found);
+    }
     next();
   });
 
