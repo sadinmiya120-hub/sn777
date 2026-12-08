@@ -1,10 +1,10 @@
-const CACHE_NAME = "sn777-v184-nexus";
+const CACHE_NAME = "sn777-v185-nexus";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
   "/assets/index-C0XgLZC6-v3.css",
-  "/assets/index-sn777-v13-nagad.js?v=1796350000000",
+  "/assets/index-sn777-v13-nagad.js?v=1796360000000",
   "/assets/images/sn777_site_logo.webp",
   "/assets/images/sn777_site_logo_192.png?v=20261205",
   "/assets/images/sn777_site_logo.png?v=20261205",

@@ -99,7 +99,7 @@
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
     "balance": "107211.50",
-    "updatedAt": "2026-12-08T17:00:42.068Z",
+    "updatedAt": "2026-12-08T17:24:38.167Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -147,7 +147,7 @@
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
     "balance": "107211.50",
-    "updatedAt": "2026-12-08T17:00:42.068Z",
+    "updatedAt": "2026-12-08T17:24:38.167Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -343,8 +343,8 @@
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "815.00",
-    "updatedAt": "2026-12-08T16:57:53.799Z",
-    "inviteCode": "sn_X2KA0F0",
+    "updatedAt": "2026-12-08T17:29:45.797Z",
+    "inviteCode": "sn_S8B2RB3",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -354,14 +354,14 @@
     "affiliateParent": "",
     "referralCode": "",
     "registrationDate": "2026-12-08T00:11:13.847Z",
-    "lastNexusTxAt": 1796690478072
+    "lastNexusTxAt": 1796750660297
   },
   "k5ixxdhm7mnuoqrip9ajwxdoob73": {
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "815.00",
-    "updatedAt": "2026-12-08T16:57:53.799Z",
-    "inviteCode": "sn_X2KA0F0",
+    "updatedAt": "2026-12-08T17:29:45.796Z",
+    "inviteCode": "sn_S8B2RB3",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -371,14 +371,14 @@
     "affiliateParent": "",
     "referralCode": "",
     "registrationDate": "2026-12-08T00:11:13.847Z",
-    "lastNexusTxAt": 1796690478072
+    "lastNexusTxAt": 1796750660297
   },
   "suya120799": {
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "815.00",
-    "updatedAt": "2026-12-08T16:57:53.799Z",
-    "inviteCode": "sn_X2KA0F0",
+    "updatedAt": "2026-12-08T17:29:45.797Z",
+    "inviteCode": "sn_S8B2RB3",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -388,6 +388,13 @@
     "affiliateParent": "",
     "referralCode": "",
     "registrationDate": "2026-12-08T00:11:13.847Z",
-    "lastNexusTxAt": 1796690478072
+    "lastNexusTxAt": 1796750660297
+  },
+  "testuser123": {
+    "username": "testuser123",
+    "balance": "107211.50",
+    "uid": "testuser123",
+    "id": "testuser123",
+    "updatedAt": "2026-12-08T17:29:44.941Z"
   }
 }

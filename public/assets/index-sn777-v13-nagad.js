@@ -7970,7 +7970,7 @@ function SnNexusGameOverlay(){
     const ctrl=typeof AbortController!=="undefined"?new AbortController():null;
     abortRef.current=ctrl;
     let timedOut=!1;
-    const timer=ctrl?setTimeout(()=>{timedOut=!0;try{ctrl.abort()}catch(e){}},22000):null;
+    const timer=ctrl?setTimeout(()=>{timedOut=!0;try{ctrl.abort()}catch(e){}},28000):null;
     const meta=getMeta();
     if(meta.balance)setLiveBal(meta.balance);
     setState({open:!0,game:g,loading:!0,launchUrl:"",error:"",reloadKey:Date.now(),walletMode:"seamless"});
@@ -7993,15 +7993,14 @@ function SnNexusGameOverlay(){
       if(abortRef.current===ctrl)abortRef.current=null;
       let d=null;
       try{
-        const ct=r.headers&&r.headers.get("content-type");
-        if(ct&&ct.includes("json")){d=await r.json();}
-        else{const txt=await r.text();try{d=JSON.parse(txt)}catch(_e){}}
+        const txt=await r.text();
+        try{d=JSON.parse(txt)}catch(_e){}
       }catch(_e){}
       if(!r.ok||!d||!d.success||!d.launch_url){
         const fallbackErr = r.status === 405
           ? "সার্ভার API (405) সক্রিয় নেই — সাইটটি আপডেটেড ব্যাকএন্ড ফাংশন সহ রি-ডিপ্লয় করুন।"
-          : "গেম সার্ভারে সাময়িক সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।";
-        throw new Error((d&&d.error)||fallbackErr);
+          : ("গেম সার্ভারে সাময়িক সমস্যা হয়েছে (HTTP " + (r.status || "ERR") + ")। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        throw new Error((d&&d.error)?(String(d.error)+(r.status>=400?" ["+r.status+"]":"")):fallbackErr);
       }
       setState(s=>s.open?({...s,loading:!1,launchUrl:d.launch_url,error:"",walletMode:d.walletMode||"seamless"}):s);
     }catch(e){

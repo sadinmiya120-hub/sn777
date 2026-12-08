@@ -11,6 +11,10 @@ function jsonRes(body, status = 200) {
   });
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function callNexus(apiUrl, payload) {
   const tryPost = async (url) => {
     const res = await fetch(url, {
@@ -23,7 +27,7 @@ async function callNexus(apiUrl, payload) {
       body: JSON.stringify(payload)
     });
     const raw = await res.text();
-    const isHtml = res.status === 403 && /<!DOCTYPE html|<html|Cloudflare/i.test(raw);
+    const isHtml = res.status >= 400 && /<!DOCTYPE html|<html|Cloudflare/i.test(raw);
     let data = null;
     try {
       data = JSON.parse(raw);
@@ -32,14 +36,34 @@ async function callNexus(apiUrl, payload) {
   };
 
   let result = await tryPost(apiUrl);
-  if (result.isHtml && apiUrl.includes("api.nexusggr.dev")) {
-    result = await tryPost("https://api.nexusggr.com");
+  if ((result.isHtml || result.status === 429 || result.status >= 500) && apiUrl.includes("api.nexusggr.dev")) {
+    const fallback = await tryPost("https://api.nexusggr.com");
+    if (fallback.data && (fallback.data.status === 1 || fallback.status < 400)) {
+      result = fallback;
+    } else if (result.isHtml && fallback.data) {
+      result = fallback;
+    }
   }
+
+  // Retry once on NexusGGR Rate Limit Error (7770429) or HTTP 429/502/503
+  if (
+    (result.data && Number(result.data.code) === 7770429) ||
+    result.status === 429 ||
+    result.status === 502 ||
+    result.status === 503
+  ) {
+    await sleep(480);
+    const retry = await tryPost(apiUrl);
+    if (retry.data || retry.status < 400) {
+      result = retry;
+    }
+  }
+
   if (!result.data) {
     throw new Error(
       result.isHtml
-        ? "NexusGGR API temporarily blocked by upstream Cloudflare (403)."
-        : `NexusGGR API (${result.status}) returned invalid response.`
+        ? `NexusGGR API blocked by upstream proxy (HTTP ${result.status}).`
+        : `NexusGGR API (HTTP ${result.status}) returned invalid response.`
     );
   }
   return result.data;
@@ -64,59 +88,74 @@ export async function onRequestPost(context) {
     const preferredUser = (rawUid && !rawUid.startsWith("guest_") && !rawUid.startsWith("anon_"))
       ? rawUid
       : (rawUsername || "demo_player_sn777");
-    const userCode = `sn_${preferredUser}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 48);
+    const cleanUser = preferredUser.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+    const userCode = `sn_${cleanUser || "player"}`.slice(0, 48);
 
     const agentCode = (env && env.NEXUSGGR_AGENT_CODE) || "test_demo";
     const agentToken = (env && env.NEXUSGGR_AGENT_TOKEN) || "8ddffe7b33f270be5248f3ef3d8d25dd";
     const apiUrl = (env && env.NEXUSGGR_API_URL) || "https://api.nexusggr.dev";
 
-    // Ensure user exists on NexusGGR
-    try {
-      await callNexus(apiUrl, {
-        method: "user_create",
-        agent_code: agentCode,
-        agent_token: agentToken,
-        user_code: userCode
-      });
-    } catch (_) {}
-
-    // Sync transfer balance if numeric balance provided
+    // Sync transfer balance if numeric balance provided (avoid unnecessary user_create call if user exists)
     const targetBalance = Number(String(body.balance ?? "").replace(/,/g, ""));
     let walletMode = "seamless";
+    let userEnsured = false;
+
     if (Number.isFinite(targetBalance) && targetBalance >= 0) {
       try {
-        const mi = await callNexus(apiUrl, {
+        let mi = await callNexus(apiUrl, {
           method: "money_info",
           agent_code: agentCode,
           agent_token: agentToken,
           user_code: userCode
         });
+
+        const isSeamless = Number(mi && mi.code) === 7770415 || /seamless/i.test(String((mi && mi.msg) || ""));
+        if (!isSeamless && (!mi || mi.status !== 1 || !mi.user || mi.user.balance === undefined)) {
+          await callNexus(apiUrl, {
+            method: "user_create",
+            agent_code: agentCode,
+            agent_token: agentToken,
+            user_code: userCode
+          }).catch(() => null);
+          userEnsured = true;
+          mi = await callNexus(apiUrl, {
+            method: "money_info",
+            agent_code: agentCode,
+            agent_token: agentToken,
+            user_code: userCode
+          }).catch(() => null);
+        }
+
         if (mi && mi.status === 1 && mi.user && mi.user.balance !== undefined) {
           walletMode = "transfer";
+          userEnsured = true;
           const current = Number(mi.user.balance) || 0;
           const diff = Number((targetBalance - current).toFixed(2));
+          const agentSign = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
           if (diff > 0.01) {
             await callNexus(apiUrl, {
               method: "user_deposit",
               agent_code: agentCode,
               agent_token: agentToken,
               user_code: userCode,
-              amount: diff
-            });
+              amount: diff,
+              agent_sign: agentSign
+            }).catch(() => null);
           } else if (diff < -0.01) {
             await callNexus(apiUrl, {
               method: "user_withdraw",
               agent_code: agentCode,
               agent_token: agentToken,
               user_code: userCode,
-              amount: Math.abs(diff)
-            });
+              amount: Math.abs(diff),
+              agent_sign: agentSign
+            }).catch(() => null);
           }
         }
       } catch (_) {}
     }
 
-    const launchData = await callNexus(apiUrl, {
+    const launchPayload = {
       method: "game_launch",
       agent_code: agentCode,
       agent_token: agentToken,
@@ -124,12 +163,31 @@ export async function onRequestPost(context) {
       provider_code: providerCode,
       game_code: gameCode,
       lang: body.lang === "bn" ? "en" : (body.lang || "en")
-    });
+    };
+
+    let launchData = await callNexus(apiUrl, launchPayload);
+
+    // If user didn't exist yet (no numeric balance path), create lazily and retry once
+    if (
+      !userEnsured &&
+      launchData &&
+      launchData.status !== 1 &&
+      (Number(launchData.code) === 7770001 || /invalid_user|user.*not.*exist|not.*found/i.test(String(launchData.msg || "")))
+    ) {
+      await callNexus(apiUrl, {
+        method: "user_create",
+        agent_code: agentCode,
+        agent_token: agentToken,
+        user_code: userCode
+      }).catch(() => null);
+      launchData = await callNexus(apiUrl, launchPayload);
+    }
 
     if (!launchData || launchData.status !== 1 || !launchData.launch_url) {
       return jsonRes({
         success: false,
-        error: (launchData && (launchData.msg || launchData.message)) || "Game launch rejected by provider"
+        error: (launchData && (launchData.msg || launchData.message)) || "Game launch rejected by provider",
+        code: launchData ? launchData.code : undefined
       }, 400);
     }
 

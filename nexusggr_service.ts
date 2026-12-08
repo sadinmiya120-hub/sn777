@@ -116,18 +116,42 @@ function postToUrlIPv4(targetUrl: string, payload: Record<string, any>, timeoutM
 
 async function postNexusIPv4(payload: Record<string, any>, timeoutMs = 15000): Promise<any> {
   const { apiUrl } = getNexusConfig();
-  let { statusCode, raw } = await postToUrlIPv4(apiUrl, payload, timeoutMs);
 
-  const isCloudflareHtml = statusCode === 403 && /<!DOCTYPE html|<html|Cloudflare/i.test(raw);
-  if (isCloudflareHtml && apiUrl.includes("api.nexusggr.dev")) {
-    try {
-      const fallback = await postToUrlIPv4("https://api.nexusggr.com", payload, timeoutMs);
-      if (fallback.statusCode < 400 || fallback.raw.trim().startsWith("{")) {
-        statusCode = fallback.statusCode;
-        raw = fallback.raw;
+  const executePost = async (): Promise<{ statusCode: number; raw: string }> => {
+    let { statusCode, raw } = await postToUrlIPv4(apiUrl, payload, timeoutMs);
+    const isCloudflareHtml = statusCode === 403 && /<!DOCTYPE html|<html|Cloudflare/i.test(raw);
+    if (isCloudflareHtml && apiUrl.includes("api.nexusggr.dev")) {
+      try {
+        const fallback = await postToUrlIPv4("https://api.nexusggr.com", payload, timeoutMs);
+        if (fallback.statusCode < 400 || fallback.raw.trim().startsWith("{")) {
+          statusCode = fallback.statusCode;
+          raw = fallback.raw;
+        }
+      } catch {
+        // Keep original response if fallback fails
       }
+    }
+    return { statusCode, raw };
+  };
+
+  let { statusCode, raw } = await executePost();
+
+  const shouldRetryRateLimit = (() => {
+    if (statusCode === 429 || statusCode === 502 || statusCode === 503) return true;
+    try {
+      const parsed = JSON.parse(raw);
+      return Number(parsed?.code) === 7770429 || /rate\s*limit/i.test(String(parsed?.msg || ""));
     } catch {
-      // Keep original response if fallback fails
+      return false;
+    }
+  })();
+
+  if (shouldRetryRateLimit) {
+    await sleep(480);
+    const retried = await executePost();
+    if (retried.raw && (retried.statusCode < 400 || statusCode >= 400)) {
+      statusCode = retried.statusCode;
+      raw = retried.raw;
     }
   }
 

@@ -84,8 +84,8 @@
     <script type="text/javascript">
       (function() {
         window._snImgCache = window._snImgCache || new Set();
-        var TARGET_SW_VER = "v=1796350000000";
-        var TARGET_CACHE_PREFIX = "sn777-v184";
+        var TARGET_SW_VER = "v=1796360000000";
+        var TARGET_CACHE_PREFIX = "sn777-v185";
         try {
           if ("caches" in window) {
             caches.keys().then(function(keys) {
@@ -96,12 +96,21 @@
           }
           if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
             navigator.serviceWorker.getRegistrations().then(function(regs) {
-              regs.forEach(function(reg) {
+              var stale = regs.filter(function(reg) {
                 var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || "";
-                if (scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1) {
-                  reg.unregister().catch(function() {});
-                }
+                return scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1;
               });
+              if (stale.length > 0) {
+                Promise.all(stale.map(function(r) { return r.unregister().catch(function() {}); }))
+                  .finally(function() {
+                    try {
+                      if (!sessionStorage.getItem("sn777_sw_heal_v185")) {
+                        sessionStorage.setItem("sn777_sw_heal_v185", "1");
+                        window.location.reload();
+                      }
+                    } catch(e) {}
+                  });
+              }
             }).catch(function() {});
           }
         } catch(e) {}
@@ -142,7 +151,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600;700&display=swap" />
     <link rel="preload" href="/assets/index-C0XgLZC6-v3.css" as="style" />
-    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1796350000000" />
+    <link rel="modulepreload" href="/assets/index-sn777-v13-nagad.js?v=1796360000000" />
     <link rel="dns-prefetch" href="https://cdn-img.wkuytxcg8.com" />
     <link rel="preconnect" href="https://cdn-img.wkuytxcg8.com" crossorigin />
     <link rel="preload" as="image" href="/assets/images/sn777_site_logo.webp" />
@@ -452,7 +461,7 @@
           firestoreDatabaseId: "(default)"
         };
       </script>
-      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1796350000000"></script>
+      <script type="module" crossorigin src="/assets/index-sn777-v13-nagad.js?v=1796360000000"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-C0XgLZC6-v3.css">
   <style id="sn777-payment-styles">
 /* MODERN FINTECH DEPOSIT CASHIER & METHOD SELECTOR STYLES */
@@ -3583,8 +3592,19 @@ body.sn-bank-modal-open .sn-side-dock {
     <script>
       // Register Service Worker & Self-Heal Caches
       if ('serviceWorker' in navigator) {
+        var swReloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function() {
+          if (swReloading) return;
+          try {
+            if (!sessionStorage.getItem('sn777_sw_ctrl_v185')) {
+              sessionStorage.setItem('sn777_sw_ctrl_v185', '1');
+              swReloading = true;
+              window.location.reload();
+            }
+          } catch(e) {}
+        });
         window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js?v=1796350000000', { scope: '/' })
+          navigator.serviceWorker.register('/sw.js?v=1796360000000', { scope: '/' })
             .then(function(reg) {
               if (reg && typeof reg.update === 'function') {
                 reg.update().catch(function() {});
@@ -3594,13 +3614,13 @@ body.sn-bank-modal-open .sn-side-dock {
         });
       }
       try {
-        var APP_VER = "20261208_nexus_v184";
+        var APP_VER = "20261208_nexus_v185";
         if (localStorage.getItem("sn777_app_ver") !== APP_VER) {
           localStorage.setItem("sn777_app_ver", APP_VER);
           if ('caches' in window) {
             caches.keys().then(function(keys) {
               keys.forEach(function(k) {
-                if (!k.startsWith("sn777-v184")) caches.delete(k);
+                if (!k.startsWith("sn777-v185")) caches.delete(k);
               });
             });
           }
