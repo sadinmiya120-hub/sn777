@@ -34,6 +34,22 @@ if (fs.existsSync("_redirects")) {
   fs.copyFileSync("_redirects", "dist/_redirects");
 }
 
+if (fs.existsSync("functions")) {
+  copyDir("functions", "dist/functions");
+}
+
+// Ensure catalog is synced to dist/data and public/data
+try {
+  if (fs.existsSync("data/nexusggr_catalog.json")) {
+    fs.mkdirSync("dist/data", { recursive: true });
+    fs.mkdirSync("public/data", { recursive: true });
+    fs.copyFileSync("data/nexusggr_catalog.json", "dist/data/nexusggr_catalog.json");
+    fs.copyFileSync("data/nexusggr_catalog.json", "public/data/nexusggr_catalog.json");
+  }
+} catch (e) {
+  console.warn("Catalog sync warning:", e.message);
+}
+
 console.log("[Build] 2. Running patches...");
 try {
   if (fs.existsSync("./update_deposit_min_200.cjs")) {
@@ -635,6 +651,22 @@ if (fs.existsSync("server.ts")) {
     console.log("[Build] Server bundle generated at dist/server.cjs");
   } catch (err) {
     console.warn("[Build] Server bundle notice (ignorable for static hosting):", err.message);
+  }
+}
+
+if (fs.existsSync("cf_worker_entry.js")) {
+  try {
+    esbuild.buildSync({
+      entryPoints: ["cf_worker_entry.js"],
+      bundle: true,
+      platform: "browser",
+      target: "es2022",
+      format: "esm",
+      outfile: "dist/_worker.js"
+    });
+    console.log("[Build] Cloudflare Pages worker generated at dist/_worker.js");
+  } catch (err) {
+    console.warn("[Build] Worker bundle warning:", err.message);
   }
 }
 
