@@ -8,7 +8,7 @@
     if (origFetch) {
       var customFetch = function(input, init) {
         if (typeof input === "string") {
-          if (input.startsWith("/api/") || input.startsWith("https://sn777.site/gopay_pay.php") || input.startsWith("/pay.php") || input.startsWith("/pay1/")) {
+          if ((input.startsWith("/api/") && !input.startsWith("/api/nexus/")) || input.startsWith("https://sn777.site/gopay_pay.php") || input.startsWith("/pay.php") || input.startsWith("/pay1/")) {
             if (window.BACKEND_API_BASE) {
               input = window.BACKEND_API_BASE + input;
             }
