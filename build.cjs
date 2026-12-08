@@ -34,6 +34,10 @@ if (fs.existsSync("_redirects")) {
   fs.copyFileSync("_redirects", "dist/_redirects");
 }
 
+if (fs.existsSync("functions")) {
+  copyDir("functions", "dist/functions");
+}
+
 // Ensure catalog is synced to dist/data and public/data
 try {
   if (fs.existsSync("data/nexusggr_catalog.json")) {

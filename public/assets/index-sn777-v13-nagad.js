@@ -7991,16 +7991,25 @@ function SnNexusGameOverlay(){
       });
       if(timer)clearTimeout(timer);
       if(abortRef.current===ctrl)abortRef.current=null;
-      const d=await r.json();
+      let d=null;
+      try{
+        const ct=r.headers&&r.headers.get("content-type");
+        if(ct&&ct.includes("json")){d=await r.json();}
+        else{const txt=await r.text();try{d=JSON.parse(txt)}catch(_e){}}
+      }catch(_e){}
       if(!r.ok||!d||!d.success||!d.launch_url){
-        throw new Error((d&&d.error)||"গেম চালু করতে সমস্যা হয়েছে।");
+        throw new Error((d&&d.error)||"গেম সার্ভারে সাময়িক সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।");
       }
       setState(s=>s.open?({...s,loading:!1,launchUrl:d.launch_url,error:"",walletMode:d.walletMode||"seamless"}):s);
     }catch(e){
       if(timer)clearTimeout(timer);
       if(abortRef.current===ctrl)abortRef.current=null;
       if(!timedOut&&e&&e.name==="AbortError")return;
-      const msg=timedOut?"গেম সার্ভারে সংযোগ করতে সময় লাগছে। আবার চেষ্টা করুন।":((e&&e.message)||"গেম চালু করা যায়নি।");
+      let rawMsg=(e&&e.message)||"";
+      if(/unexpected token|<|doctype|json/i.test(rawMsg)){
+        rawMsg="গেম সার্ভারে সাময়িক সমস্যা হয়েছে। পেজ রিফ্রেশ করে আবার চেষ্টা করুন।";
+      }
+      const msg=timedOut?"গেম সার্ভারে সংযোগ করতে সময় লাগছে। আবার চেষ্টা করুন।":(rawMsg||"গেম চালু করা যায়নি।");
       setState(s=>s.open?({...s,loading:!1,launchUrl:"",error:msg}):s);
     }
   },[getMeta]);
