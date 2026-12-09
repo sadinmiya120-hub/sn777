@@ -7773,18 +7773,20 @@ function SnNexusLobby({cat,setCat,snT}){
           if(cr.ok){cat=await cr.json();window.__snCatalogCache=cat;}
         }
         if(cat&&Array.isArray(cat.games)){
-          const HOT_PRIORITY=["aviator","super ace","gates of olympus","sweet bonanza","fortune gems","money coming","crazy time","boxing king","fortune tiger","sugar rush"];
+          const HOT_EXACT_RANK=[["aviator","SPRIBE",2000],["super ace","JILI",1990],["777 strike","REDTIGER",1980],["money coming 2","JILI",1970],["wild hop & drop","PRAGMATIC",1960],["chicken road bonus","INOUT",1950],["pilot chicken","SPRIBE",1940],["dice","SPRIBE",1930],["keno","SPRIBE",1920],["mini-roulette","SPRIBE",1910],["american roulette","EVOLUTION",1900],["emperor roulette","EVOLUTION",1890],["immersive roulette","EVOLUTION",1880],["football studio roulette","EVOLUTION",1870],["roulette","EVOLUTION",1860],["vip roulette","EVOLUTION",1850],["gold vault roulette","EVOLUTION",1840],["gates of olympus","PRAGMATIC",1830],["sweet bonanza","PRAGMATIC",1820],["gates of olympus 1000","PRAGMATIC",1810],["sweet bonanza 1000","PRAGMATIC",1800],["sugar rush 1000","PRAGMATIC",1790],["starlight princess 1000","PRAGMATIC",1780],["lightning roulette","EVOLUTION",1770],["mines","SPRIBE",1760],["plinko","SPRIBE",1750],["fortune gems 3","JILI",1740],["fortune gems 2","JILI",1730],["fortune gem (1)","JILI",1720],["super ace deluxe","JILI",1710],["mega ace","JILI",1700],["boxing king","JILI",1690],["charge buffalo","JILI",1680],["golden empire","JILI",1670],["crazy 777","JILI",1660],["crazy777 2","JILI",1650],["chicken road 2.0","INOUT",1640],["chicken road","INOUT",1630],["chicken road gold","INOUT",1620],["fortune tiger","PGSOFT",1610],["mahjong ways 2","PGSOFT",1600],["mahjong ways","PGSOFT",1590],["wild bandito","PGSOFT",1580],["wild bounty showdown","PGSOFT",1570],["treasures of aztec","PGSOFT",1560],["fortune ox","PGSOFT",1550],["lucky neko","PGSOFT",1540],["sugar rush","PRAGMATIC",1530],["starlight princess","PRAGMATIC",1520],["big bass bonanza","PRAGMATIC",1510],["big bass splash","PRAGMATIC",1500],["zeus vs hades - gods of war","PRAGMATIC",1490],["sweet bonanza pop","FATPANDA",1480],["wanted dead or a wild","HACKSAW",1470],["le bandit","HACKSAW",1460]];
+          const HOT_PRIORITY=["gates of olympus","sweet bonanza","fortune gems","super ace","boxing king","fortune tiger","mahjong ways","sugar rush","starlight princess","big bass","chicken road","mines","plinko"];
           const getHotScore=g=>{
             const nm=(g.game_name||"").toLowerCase();
-            if(nm==="aviator")return 2000;
-            if(nm==="super ace")return 1900;
-            if(nm==="gates of olympus")return 1800;
-            if(nm==="sweet bonanza")return 1700;
+            const pv=(g.provider_code||"").toUpperCase();
+            for(let i=0;i<HOT_EXACT_RANK.length;i++){
+              const r=HOT_EXACT_RANK[i];
+              if(nm===r[0]&&(!r[1]||pv===r[1]))return r[2];
+            }
             for(let i=0;i<HOT_PRIORITY.length;i++){
               if(nm.includes(HOT_PRIORITY[i]))return 1000-i*10;
             }
-            if(g.provider_code==="SPRIBE"||g.provider_code==="EVOLUTION")return 500;
-            if(g.provider_code==="JILI"||g.provider_code==="PGSOFT"||g.provider_code==="PRAGMATIC")return 300;
+            if(pv==="SPRIBE"||pv==="EVOLUTION")return 500;
+            if(pv==="JILI"||pv==="PGSOFT"||pv==="PRAGMATIC")return 300;
             return 0;
           };
           let list=cat.games;
@@ -7919,13 +7921,15 @@ function SnNexusPopularStrip({snT,secHead}){
             if(cr.ok){cat=await cr.json();window.__snCatalogCache=cat;}
           }
           if(cat&&Array.isArray(cat.games)){
-            const HOT_PRIORITY=["aviator","super ace","gates of olympus","sweet bonanza","fortune gems","money coming","crazy time","boxing king","fortune tiger","sugar rush"];
+            const HOT_EXACT_RANK=[["aviator","SPRIBE",2000],["super ace","JILI",1990],["777 strike","REDTIGER",1980],["money coming 2","JILI",1970],["wild hop & drop","PRAGMATIC",1960],["chicken road bonus","INOUT",1950],["pilot chicken","SPRIBE",1940],["dice","SPRIBE",1930],["keno","SPRIBE",1920],["mini-roulette","SPRIBE",1910],["american roulette","EVOLUTION",1900],["emperor roulette","EVOLUTION",1890],["immersive roulette","EVOLUTION",1880],["football studio roulette","EVOLUTION",1870],["roulette","EVOLUTION",1860],["vip roulette","EVOLUTION",1850],["gold vault roulette","EVOLUTION",1840],["gates of olympus","PRAGMATIC",1830],["sweet bonanza","PRAGMATIC",1820],["gates of olympus 1000","PRAGMATIC",1810],["sweet bonanza 1000","PRAGMATIC",1800],["sugar rush 1000","PRAGMATIC",1790],["starlight princess 1000","PRAGMATIC",1780],["lightning roulette","EVOLUTION",1770],["mines","SPRIBE",1760],["plinko","SPRIBE",1750],["fortune gems 3","JILI",1740],["fortune gems 2","JILI",1730],["fortune gem (1)","JILI",1720],["super ace deluxe","JILI",1710],["mega ace","JILI",1700],["boxing king","JILI",1690],["charge buffalo","JILI",1680],["golden empire","JILI",1670],["crazy 777","JILI",1660],["crazy777 2","JILI",1650],["chicken road 2.0","INOUT",1640],["chicken road","INOUT",1630],["chicken road gold","INOUT",1620],["fortune tiger","PGSOFT",1610],["mahjong ways 2","PGSOFT",1600],["mahjong ways","PGSOFT",1590],["wild bandito","PGSOFT",1580],["wild bounty showdown","PGSOFT",1570],["treasures of aztec","PGSOFT",1560],["fortune ox","PGSOFT",1550],["lucky neko","PGSOFT",1540],["sugar rush","PRAGMATIC",1530],["starlight princess","PRAGMATIC",1520],["big bass bonanza","PRAGMATIC",1510],["big bass splash","PRAGMATIC",1500],["zeus vs hades - gods of war","PRAGMATIC",1490],["sweet bonanza pop","FATPANDA",1480],["wanted dead or a wild","HACKSAW",1470],["le bandit","HACKSAW",1460]];
+            const HOT_PRIORITY=["gates of olympus","sweet bonanza","fortune gems","super ace","boxing king","fortune tiger","mahjong ways","sugar rush","starlight princess","big bass","chicken road","mines","plinko"];
             const getHotScore=g=>{
               const nm=(g.game_name||"").toLowerCase();
-              if(nm==="aviator")return 2000;
-              if(nm==="super ace")return 1900;
-              if(nm==="gates of olympus")return 1800;
-              if(nm==="sweet bonanza")return 1700;
+              const pv=(g.provider_code||"").toUpperCase();
+              for(let i=0;i<HOT_EXACT_RANK.length;i++){
+                const r=HOT_EXACT_RANK[i];
+                if(nm===r[0]&&(!r[1]||pv===r[1]))return r[2];
+              }
               for(let i=0;i<HOT_PRIORITY.length;i++){
                 if(nm.includes(HOT_PRIORITY[i]))return 1000-i*10;
               }

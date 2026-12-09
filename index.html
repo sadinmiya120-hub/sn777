@@ -86,23 +86,26 @@
         window._snImgCache = window._snImgCache || new Set();
         var TARGET_SW_VER = "v=1796370000000";
         var TARGET_CACHE_PREFIX = "sn777-v186";
+        var IS_PREVIEW_HOST = /(^|\.)run\.app$/i.test(window.location.hostname) || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
         try {
           if ("caches" in window) {
             caches.keys().then(function(keys) {
               keys.forEach(function(k) {
-                if (k.indexOf(TARGET_CACHE_PREFIX) !== 0) caches.delete(k);
+                if (IS_PREVIEW_HOST || k.indexOf(TARGET_CACHE_PREFIX) !== 0) caches.delete(k);
               });
             }).catch(function() {});
           }
           if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
             navigator.serviceWorker.getRegistrations().then(function(regs) {
               var stale = regs.filter(function(reg) {
+                if (IS_PREVIEW_HOST) return true;
                 var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || "";
                 return scriptUrl && scriptUrl.indexOf(TARGET_SW_VER) === -1;
               });
               if (stale.length > 0) {
                 Promise.all(stale.map(function(r) { return r.unregister().catch(function() {}); }))
                   .finally(function() {
+                    if (IS_PREVIEW_HOST) return;
                     try {
                       if (!sessionStorage.getItem("sn777_sw_heal_v186")) {
                         sessionStorage.setItem("sn777_sw_heal_v186", "1");
@@ -3591,7 +3594,8 @@ body.sn-bank-modal-open .sn-side-dock {
 
     <script>
       // Register Service Worker & Self-Heal Caches
-      if ('serviceWorker' in navigator) {
+      var IS_PREVIEW_HOST_SW = /(^|\.)run\.app$/i.test(window.location.hostname) || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+      if (!IS_PREVIEW_HOST_SW && 'serviceWorker' in navigator) {
         var swReloading = false;
         navigator.serviceWorker.addEventListener('controllerchange', function() {
           if (swReloading) return;
