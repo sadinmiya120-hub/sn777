@@ -1,5 +1,6 @@
 import { onRequestGet as nexusGamesGet } from "./functions/api/nexus/games.js";
 import { onRequestGet as nexusProvidersGet } from "./functions/api/nexus/providers.js";
+import { onRequestPost as nexusSyncPost, onRequestOptions as nexusSyncOptions } from "./functions/api/nexus/sync.js";
 import { onRequestPost as nexusLaunchPost, onRequestOptions as nexusLaunchOptions } from "./functions/api/nexus/launch.js";
 import {
   onRequestPost as nexusTransferPost,
@@ -22,6 +23,10 @@ export default {
     }
     if (pathname === "/api/nexus/providers" && method === "GET") {
       return nexusProvidersGet(context);
+    }
+    if (pathname === "/api/nexus/sync") {
+      if (method === "OPTIONS") return nexusSyncOptions(context);
+      if (method === "POST") return nexusSyncPost(context);
     }
     if (pathname === "/api/nexus/launch") {
       if (method === "OPTIONS") return nexusLaunchOptions(context);

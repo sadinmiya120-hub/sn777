@@ -342,9 +342,9 @@
   "K5iXXdhM7MNuoQrIP9ajWxdOob73": {
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
-    "balance": "855.00",
-    "updatedAt": "2026-12-09T11:55:36.762Z",
-    "inviteCode": "sn_7EMGL9X",
+    "balance": "1000.00",
+    "updatedAt": "2026-12-09T16:38:39.809Z",
+    "inviteCode": "sn_D4CXWU1",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -359,9 +359,9 @@
   "k5ixxdhm7mnuoqrip9ajwxdoob73": {
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
-    "balance": "855.00",
-    "updatedAt": "2026-12-09T11:55:36.762Z",
-    "inviteCode": "sn_7EMGL9X",
+    "balance": "1000.00",
+    "updatedAt": "2026-12-09T16:38:39.808Z",
+    "inviteCode": "sn_D4CXWU1",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -376,9 +376,9 @@
   "suya120799": {
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
-    "balance": "855.00",
-    "updatedAt": "2026-12-09T11:55:36.762Z",
-    "inviteCode": "sn_7EMGL9X",
+    "balance": "1000.00",
+    "updatedAt": "2026-12-09T16:38:39.809Z",
+    "inviteCode": "sn_D4CXWU1",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -396,5 +396,19 @@
     "uid": "testuser123",
     "id": "testuser123",
     "updatedAt": "2026-12-08T23:17:21.460Z"
+  },
+  "test_check_uid_853": {
+    "username": "testuser853",
+    "balance": "853.40",
+    "uid": "test_check_uid_853",
+    "id": "test_check_uid_853",
+    "updatedAt": "2026-12-09T16:05:34.838Z"
+  },
+  "testuser853": {
+    "username": "testuser853",
+    "balance": "853.40",
+    "uid": "test_check_uid_853",
+    "id": "test_check_uid_853",
+    "updatedAt": "2026-12-09T16:05:34.838Z"
   }
 }

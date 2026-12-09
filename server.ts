@@ -7134,8 +7134,20 @@ app.post("/api/nexus/sync", async (_req, res) => {
       gameCount: catalog.games.length
     });
   } catch (err: any) {
-    console.error("[NexusGGR Sync Error]:", err?.message);
-    return res.status(500).json({ success: false, error: err?.message || "Failed to sync NexusGGR catalog" });
+    const errMsg = String(err?.message || "");
+    const cached = getCachedNexusCatalog(true);
+    if (cached && cached.games.length > 0) {
+      console.warn("[NexusGGR Sync Fallback]: Using cached catalog because upstream sync was unavailable:", errMsg);
+      return res.json({
+        success: true,
+        cached: true,
+        syncedAt: cached.syncedAt,
+        providerCount: cached.providers.length,
+        gameCount: cached.games.length
+      });
+    }
+    console.error("[NexusGGR Sync Error]:", errMsg);
+    return res.status(500).json({ success: false, error: errMsg || "Failed to sync NexusGGR catalog" });
   }
 });
 

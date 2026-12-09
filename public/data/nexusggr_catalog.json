@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-06T09:43:06.578Z",
+  "syncedAt": "2026-12-09T15:13:35.243Z",
   "providers": [
     {
       "id": 0,
@@ -283,17 +283,6 @@
     }
   ],
   "games": [
-    {
-      "id": 4329,
-      "game_code": "jl.fullhouse",
-      "game_name": "Super Ace",
-      "provider_code": "JILI",
-      "provider_name": "Jili Soft",
-      "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/jl/600x800/49.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/jl/600x800/49.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/jl/800x600/49.webp"
-    },
     {
       "id": 1,
       "game_code": "vs243mwarrior",
@@ -1170,9 +1159,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10bookfallen.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10bookfallen.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs10bookfallen.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10bookfallen/vs10bookfallen_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10bookfallen/vs10bookfallen_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10bookfallen/vs10bookfallen_800x600_NB.avif"
     },
     {
       "id": 85,
@@ -1258,9 +1247,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayshammthor.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayshammthor.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswayshammthor.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif"
     },
     {
       "id": 93,
@@ -1874,9 +1863,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs5trjokers.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs5trjokers.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs5trjokers.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5trjokers/vs5trjokers_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5trjokers/vs5trjokers_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5trjokers/vs5trjokers_800x600_NB.avif"
     },
     {
       "id": 160,
@@ -1951,9 +1940,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20gorilla.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20gorilla.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20gorilla.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20gorilla/vs20gorilla_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20gorilla/vs20gorilla_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20gorilla/vs20gorilla_800x600_NB.avif"
     },
     {
       "id": 167,
@@ -2468,9 +2457,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20rainbowg.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20rainbowg.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20rainbowg.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rainbowg/vs20rainbowg_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rainbowg/vs20rainbowg_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rainbowg/vs20rainbowg_800x600_NB.avif"
     },
     {
       "id": 219,
@@ -2523,9 +2512,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10chkchase.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10chkchase.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs10chkchase.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif"
     },
     {
       "id": 224,
@@ -2556,9 +2545,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20drtgold.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20drtgold.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20drtgold.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20drtgold/vs20drtgold_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20drtgold/vs20drtgold_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20drtgold/vs20drtgold_800x600_NB.avif"
     },
     {
       "id": 228,
@@ -2897,9 +2886,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20wolfie.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20wolfie.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20wolfie.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20wolfie/vs20wolfie_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20wolfie/vs20wolfie_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20wolfie/vs20wolfie_800x600_NB.avif"
     },
     {
       "id": 260,
@@ -2974,9 +2963,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayslofhero.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayslofhero.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswayslofhero.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif"
     },
     {
       "id": 268,
@@ -3040,9 +3029,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswaysfrywld.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswaysfrywld.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswaysfrywld.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysfrywld/vswaysfrywld_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysfrywld/vswaysfrywld_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysfrywld/vswaysfrywld_800x600_NB.avif"
     },
     {
       "id": 275,
@@ -3183,9 +3172,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswaysluckyfish.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswaysluckyfish.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswaysluckyfish.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysluckyfish/vswaysluckyfish_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysluckyfish/vswaysluckyfish_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswaysluckyfish/vswaysluckyfish_800x600_NB.avif"
     },
     {
       "id": 289,
@@ -5900,9 +5889,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs5jokerjc.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs5jokerjc.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs5jokerjc.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5jokerjc/vs5jokerjc_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5jokerjc/vs5jokerjc_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs5jokerjc/vs5jokerjc_800x600_NB.avif"
     },
     {
       "id": 582,
@@ -7077,9 +7066,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20torebx.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20torebx.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20torebx.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20torebx/vs20torebx_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20torebx/vs20torebx_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20torebx/vs20torebx_800x600_NB.avif"
     },
     {
       "id": 729,
@@ -7088,9 +7077,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vsways4ptgld.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vsways4ptgld.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vsways4ptgld.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif"
     },
     {
       "id": 735,
@@ -7099,9 +7088,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20rujbnx.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20rujbnx.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20rujbnx.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rujbnx/vs20rujbnx_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rujbnx/vs20rujbnx_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs20rujbnx/vs20rujbnx_800x600_NB.avif"
     },
     {
       "id": 758,
@@ -7110,9 +7099,9 @@
       "provider_code": "PRAGMATIC",
       "provider_name": "Pragmatic Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympx.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympx.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20olympx.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympgate.webp",
+      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympgate.webp",
+      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20olympgate.webp"
     },
     {
       "id": 1958,
@@ -13149,9 +13138,9 @@
       "provider_code": "REELKINGDOM",
       "provider_name": "Reel Kingdom",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayshammthor.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayshammthor.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswayshammthor.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayshammthor/vswayshammthor_800x600_NB.avif"
     },
     {
       "id": 139,
@@ -13369,9 +13358,9 @@
       "provider_code": "REELKINGDOM",
       "provider_name": "Reel Kingdom",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10chkchase.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10chkchase.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs10chkchase.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10chkchase/vs10chkchase_800x600_NB.avif"
     },
     {
       "id": 224,
@@ -13501,9 +13490,9 @@
       "provider_code": "REELKINGDOM",
       "provider_name": "Reel Kingdom",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayslofhero.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vswayslofhero.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vswayslofhero.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vswayslofhero/vswayslofhero_800x600_NB.avif"
     },
     {
       "id": 269,
@@ -15272,9 +15261,9 @@
       "provider_code": "REELKINGDOM",
       "provider_name": "Reel Kingdom",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vsways4ptgld.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vsways4ptgld.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vsways4ptgld.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vsways4ptgld/vsways4ptgld_800x600_NB.avif"
     },
     {
       "id": 7,
@@ -17037,6 +17026,17 @@
       "landscape": "https://cdn-img.wkuytxcg8.com/img/jl/800x600/48.webp"
     },
     {
+      "id": 4329,
+      "game_code": "jl.fullhouse",
+      "game_name": "Super Ace",
+      "provider_code": "JILI",
+      "provider_name": "Jili Soft",
+      "type": "slot",
+      "banner": "https://cdn-img.wkuytxcg8.com/img/jl/600x800/49.webp",
+      "portrait": "https://cdn-img.wkuytxcg8.com/img/jl/600x800/49.webp",
+      "landscape": "https://cdn-img.wkuytxcg8.com/img/jl/800x600/49.webp"
+    },
+    {
       "id": 4331,
       "game_code": "jl.gq",
       "game_name": "Golden Queen",
@@ -18165,9 +18165,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/armyofares.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/armyofares.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/armyofares.webp"
+      "banner": "https://www-live.hacksawgaming.com/casino_thumbnails/1977.jpg",
+      "portrait": "https://www-live.hacksawgaming.com/casino_thumbnails/1977.jpg",
+      "landscape": "https://www-live.hacksawgaming.com/casino_thumbnails/1977.jpg"
     },
     {
       "id": 767,
@@ -18187,9 +18187,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/spearofathena.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/spearofathena.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/spearofathena.webp"
+      "banner": "https://www-live.hacksawgaming.com/casino_thumbnails/1938.jpg",
+      "portrait": "https://www-live.hacksawgaming.com/casino_thumbnails/1938.jpg",
+      "landscape": "https://www-live.hacksawgaming.com/casino_thumbnails/1938.jpg"
     },
     {
       "id": 769,
@@ -18990,9 +18990,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/stormforged.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/stormforged.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/stormforged.webp"
+      "banner": "https://www-live.hacksawgaming.com/casino_thumbnails/1243.jpg",
+      "portrait": "https://www-live.hacksawgaming.com/casino_thumbnails/1243.jpg",
+      "landscape": "https://www-live.hacksawgaming.com/casino_thumbnails/1243.jpg"
     },
     {
       "id": 853,
@@ -19056,9 +19056,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/puglife.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/puglife.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/puglife.webp"
+      "banner": "https://www-live.hacksawgaming.com/casino_thumbnails/1217.jpg",
+      "portrait": "https://www-live.hacksawgaming.com/casino_thumbnails/1217.jpg",
+      "landscape": "https://www-live.hacksawgaming.com/casino_thumbnails/1217.jpg"
     },
     {
       "id": 859,
@@ -19650,9 +19650,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/supremezeus.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/supremezeus.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/supremezeus.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/hs/600x800/supremezeus.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/hs/600x800/supremezeus.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/hs/800x600/supremezeus.webp"
     },
     {
       "id": 3463,
@@ -19760,9 +19760,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/riseoffortuna.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/riseoffortuna.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/riseoffortuna.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/hs/600x800/riseoffortuna.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/hs/600x800/riseoffortuna.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/hs/800x600/riseoffortuna.webp"
     },
     {
       "id": 3473,
@@ -19793,9 +19793,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/sandandashes.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/sandandashes.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/sandandashes.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/hs/600x800/sandandashes.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/hs/600x800/sandandashes.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/hs/800x600/sandandashes.webp"
     },
     {
       "id": 3476,
@@ -19892,9 +19892,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/superstarsevens.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/superstarsevens.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/superstarsevens.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/hs/600x800/superstarsevens.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/hs/600x800/superstarsevens.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/hs/800x600/superstarsevens.webp"
     },
     {
       "id": 3489,
@@ -19903,9 +19903,9 @@
       "provider_code": "HACKSAW",
       "provider_name": "Hacksaw",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/zeuszezecond.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/hs/600x800/zeuszezecond.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/hs/800x600/zeuszezecond.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/hs/600x800/zeuszezecond.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/hs/600x800/zeuszezecond.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/hs/800x600/zeuszezecond.webp"
     },
     {
       "id": 3490,
@@ -20332,9 +20332,9 @@
       "provider_code": "FATPANDA",
       "provider_name": "Fat Panda",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympgate.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20olympgate.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20olympgate.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10olymppop/vs10olymppop_800x600_NB.avif",
+      "portrait": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10olymppop/vs10olymppop_800x600_NB.avif",
+      "landscape": "https://cdn-img.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10olymppop/vs10olymppop_800x600_NB.avif"
     },
     {
       "id": 757,
@@ -20354,9 +20354,9 @@
       "provider_code": "FATPANDA",
       "provider_name": "Fat Panda",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10zsvhdspp.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs10zsvhdspp.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs10zsvhdspp.webp"
+      "banner": "https://assets.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10zsvhdspp/vs10zsvhdspp_800x600_NB.avif",
+      "portrait": "https://assets.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10zsvhdspp/vs10zsvhdspp_800x600_NB.avif",
+      "landscape": "https://assets.wkuytxcg8.com/gs2c/common/lobby/v1/apps/slots-lobby-assets/vs10zsvhdspp/vs10zsvhdspp_800x600_NB.avif"
     },
     {
       "id": 777,
@@ -20365,9 +20365,9 @@
       "provider_code": "FATPANDA",
       "provider_name": "Fat Panda",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20starlgtpop.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20starlgtpop.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20starlgtpop.webp"
+      "banner": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20starlight.webp",
+      "portrait": "https://cdn-img.wkuytxcg8.com/img/pp/600x800/vs20starlight.webp",
+      "landscape": "https://cdn-img.wkuytxcg8.com/img/pp/800x600/vs20starlight.webp"
     },
     {
       "id": 704,
@@ -33873,9 +33873,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/98.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/98.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/98.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/98.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/98.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/98.webp"
     },
     {
       "id": 285,
@@ -33895,9 +33895,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/99.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/99.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/99.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/99.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/99.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/99.webp"
     },
     {
       "id": 287,
@@ -33906,9 +33906,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/96.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/96.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/96.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/96.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/96.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/96.webp"
     },
     {
       "id": 288,
@@ -33917,9 +33917,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/97.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/97.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/97.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/97.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/97.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/97.webp"
     },
     {
       "id": 289,
@@ -33928,9 +33928,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/91.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/91.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/91.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/91.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/91.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/91.webp"
     },
     {
       "id": 293,
@@ -33939,9 +33939,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/85.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/85.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/85.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/85.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/85.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/85.webp"
     },
     {
       "id": 296,
@@ -33950,9 +33950,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/84.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/84.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/84.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/84.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/84.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/84.webp"
     },
     {
       "id": 297,
@@ -33961,9 +33961,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/81.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/81.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/81.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/81.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/81.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/81.webp"
     },
     {
       "id": 298,
@@ -33972,9 +33972,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/83.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/83.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/83.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/83.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/83.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/83.webp"
     },
     {
       "id": 299,
@@ -33983,9 +33983,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/80.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/80.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/80.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/80.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/80.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/80.webp"
     },
     {
       "id": 300,
@@ -34005,9 +34005,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/79.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/79.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/79.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/79.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/79.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/79.webp"
     },
     {
       "id": 302,
@@ -34016,9 +34016,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/78.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/78.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/78.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/78.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/78.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/78.webp"
     },
     {
       "id": 306,
@@ -34027,9 +34027,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/73.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/73.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/73.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/73.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/73.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/73.webp"
     },
     {
       "id": 307,
@@ -34038,9 +34038,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/71.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/71.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/71.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/71.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/71.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/71.webp"
     },
     {
       "id": 308,
@@ -34049,9 +34049,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/72.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/72.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/72.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/72.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/72.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/72.webp"
     },
     {
       "id": 311,
@@ -34060,9 +34060,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/68.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/68.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/68.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/68.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/68.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/68.webp"
     },
     {
       "id": 313,
@@ -34071,9 +34071,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/65.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/65.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/65.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/65.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/65.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/65.webp"
     },
     {
       "id": 314,
@@ -34082,9 +34082,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/67.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/67.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/67.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/67.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/67.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/67.webp"
     },
     {
       "id": 315,
@@ -34093,9 +34093,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/63.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/63.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/63.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/63.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/63.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/63.webp"
     },
     {
       "id": 317,
@@ -34104,9 +34104,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/62.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/62.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/62.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/62.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/62.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/62.webp"
     },
     {
       "id": 319,
@@ -34115,9 +34115,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/58.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/58.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/58.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/58.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/58.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/58.webp"
     },
     {
       "id": 322,
@@ -34126,9 +34126,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/56.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/56.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/56.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/56.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/56.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/56.webp"
     },
     {
       "id": 326,
@@ -34137,9 +34137,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/52.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/52.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/52.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/52.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/52.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/52.webp"
     },
     {
       "id": 327,
@@ -34148,9 +34148,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/51.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/51.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/51.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/51.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/51.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/51.webp"
     },
     {
       "id": 328,
@@ -34159,9 +34159,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/50.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/50.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/50.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/50.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/50.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/50.webp"
     },
     {
       "id": 329,
@@ -34170,9 +34170,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/49.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/49.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/49.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/49.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/49.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/49.webp"
     },
     {
       "id": 333,
@@ -34181,9 +34181,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/45.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/45.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/45.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/45.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/45.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/45.webp"
     },
     {
       "id": 334,
@@ -34412,9 +34412,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/8.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/8.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/8.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/8.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/8.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/8.webp"
     },
     {
       "id": 367,
@@ -34445,9 +34445,9 @@
       "provider_code": "RUBYPLAY",
       "provider_name": "Ruby Play",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/5.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rp/600x800/5.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rp/800x600/5.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rp/600x800/5.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rp/600x800/5.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rp/800x600/5.webp"
     },
     {
       "id": 371,
@@ -36986,9 +36986,9 @@
       "provider_code": "ROYALGAMING",
       "provider_name": "RoyalGaming",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wildpanda.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wildpanda.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rg/800x600/wildpanda.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rg/600x800/wildpanda.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rg/600x800/wildpanda.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rg/800x600/wildpanda.webp"
     },
     {
       "id": 3341,
@@ -37063,9 +37063,9 @@
       "provider_code": "ROYALGAMING",
       "provider_name": "RoyalGaming",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/tikiparty.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/tikiparty.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rg/800x600/tikiparty.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rg/600x800/tikiparty.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rg/600x800/tikiparty.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rg/800x600/tikiparty.webp"
     },
     {
       "id": 3348,
@@ -37107,9 +37107,9 @@
       "provider_code": "ROYALGAMING",
       "provider_name": "RoyalGaming",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wizardstore.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wizardstore.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rg/800x600/wizardstore.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rg/600x800/wizardstore.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rg/600x800/wizardstore.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rg/800x600/wizardstore.webp"
     },
     {
       "id": 3352,
@@ -37327,9 +37327,9 @@
       "provider_code": "ROYALGAMING",
       "provider_name": "RoyalGaming",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/thelittlematchgirl.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/thelittlematchgirl.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rg/800x600/thelittlematchgirl.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rg/600x800/thelittlematchgirl.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rg/600x800/thelittlematchgirl.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rg/800x600/thelittlematchgirl.webp"
     },
     {
       "id": 3374,
@@ -37382,9 +37382,9 @@
       "provider_code": "ROYALGAMING",
       "provider_name": "RoyalGaming",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wizardstoregold.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/rg/600x800/wizardstoregold.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/rg/800x600/wizardstoregold.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/rg/600x800/wizardstoregold.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/rg/600x800/wizardstoregold.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/rg/800x600/wizardstoregold.webp"
     },
     {
       "id": 3380,
@@ -38240,9 +38240,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecreepycarnival.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecreepycarnival.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/thecreepycarnival.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/thecreepycarnival.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/thecreepycarnival.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/thecreepycarnival.webp"
     },
     {
       "id": 3590,
@@ -38251,9 +38251,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecrypt2.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecrypt2.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/thecrypt2.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/thecrypt2.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/thecrypt2.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/thecrypt2.webp"
     },
     {
       "id": 3591,
@@ -38262,9 +38262,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecrypt.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thecrypt.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/thecrypt.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/thecrypt.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/thecrypt.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/thecrypt.webp"
     },
     {
       "id": 3592,
@@ -38273,9 +38273,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/therave.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/therave.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/therave.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/therave.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/therave.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/therave.webp"
     },
     {
       "id": 3593,
@@ -38284,9 +38284,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thor.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/thor.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/thor.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/thor.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/thor.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/thor.webp"
     },
     {
       "id": 3594,
@@ -38295,9 +38295,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombofakhenaten.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombofakhenaten.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombofakhenaten.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombofakhenaten.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombofakhenaten.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombofakhenaten.webp"
     },
     {
       "id": 3595,
@@ -38306,9 +38306,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombofnefertiti.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombofnefertiti.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombofnefertiti.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombofnefertiti.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombofnefertiti.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombofnefertiti.webp"
     },
     {
       "id": 3596,
@@ -38317,9 +38317,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstonenomercy.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstonenomercy.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombstonenomercy.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstonenomercy.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstonenomercy.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombstonenomercy.webp"
     },
     {
       "id": 3597,
@@ -38328,9 +38328,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstonerip.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstonerip.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombstonerip.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstonerip.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstonerip.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombstonerip.webp"
     },
     {
       "id": 3598,
@@ -38339,9 +38339,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstoneslaughter.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstoneslaughter.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombstoneslaughter.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstoneslaughter.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstoneslaughter.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombstoneslaughter.webp"
     },
     {
       "id": 3599,
@@ -38350,9 +38350,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstone.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tombstone.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tombstone.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstone.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tombstone.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tombstone.webp"
     },
     {
       "id": 3600,
@@ -38361,9 +38361,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tractorbeam.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/tractorbeam.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/tractorbeam.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/tractorbeam.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/tractorbeam.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/tractorbeam.webp"
     },
     {
       "id": 3601,
@@ -38372,9 +38372,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/truegrit.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/truegrit.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/truegrit.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/truegrit.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/truegrit.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/truegrit.webp"
     },
     {
       "id": 3602,
@@ -38383,9 +38383,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/truekult.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/truekult.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/truekult.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/truekult.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/truekult.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/truekult.webp"
     },
     {
       "id": 3603,
@@ -38394,9 +38394,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/ugliestcatch.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/ugliestcatch.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/ugliestcatch.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/ugliestcatch.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/ugliestcatch.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/ugliestcatch.webp"
     },
     {
       "id": 3604,
@@ -38405,9 +38405,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/walkofshame.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/walkofshame.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/walkofshame.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/walkofshame.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/walkofshame.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/walkofshame.webp"
     },
     {
       "id": 3605,
@@ -38416,9 +38416,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/warriorgraveyard.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/warriorgraveyard.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/warriorgraveyard.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/warriorgraveyard.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/warriorgraveyard.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/warriorgraveyard.webp"
     },
     {
       "id": 3606,
@@ -38427,9 +38427,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/whacked.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/whacked.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/whacked.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/whacked.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/whacked.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/whacked.webp"
     },
     {
       "id": 3607,
@@ -38438,9 +38438,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/wixx.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/wixx.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/wixx.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/wixx.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/wixx.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/wixx.webp"
     },
     {
       "id": 3608,
@@ -38449,9 +38449,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/xwayshoarder2.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/xwayshoarder2.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/xwayshoarder2.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/xwayshoarder2.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/xwayshoarder2.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/xwayshoarder2.webp"
     },
     {
       "id": 3609,
@@ -38460,9 +38460,9 @@
       "provider_code": "NOLIMITCITY",
       "provider_name": "Nolimit City",
       "type": "slot",
-      "banner": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/xwayshoarder.webp",
-      "portrait": "https://cdn-img.wkuytxcg8.com/img/nl/600x800/xwayshoarder.webp",
-      "landscape": "https://cdn-img.wkuytxcg8.com/img/nl/800x600/xwayshoarder.webp"
+      "banner": "https://assets.wkuytxcg8.com/img/nl/600x800/xwayshoarder.webp",
+      "portrait": "https://assets.wkuytxcg8.com/img/nl/600x800/xwayshoarder.webp",
+      "landscape": "https://assets.wkuytxcg8.com/img/nl/800x600/xwayshoarder.webp"
     },
     {
       "id": 3885,
