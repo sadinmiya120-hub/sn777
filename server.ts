@@ -7287,7 +7287,7 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
       const session = activeTransferSessions.get(userCode);
       const user = await resolveNexusUser(userCode);
 
-      // Guard: if there is NO active transfer session, do NOT poll money_info or touch balances!
+      // Guard: if there is NO active transfer session, strictly preserve stored main balance!
       if (!session) {
         return {
           success: true,
@@ -7317,8 +7317,11 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
         };
       }
 
-      // Guard: never zero out balance if zero bets occurred while funds were expected in NexusGGR
-      if (pull.balance === 0 && session.lastNexusBal > 0 && pull.totalDebit <= session.baselineDebit) {
+      // Guard: never zero out balance or drop unexpectedly if zero bets occurred while funds were expected in NexusGGR
+      if (
+        (pull.balance === 0 && session.lastNexusBal > 0 && pull.totalDebit <= session.baselineDebit) ||
+        (pull.balance < user.balance && pull.totalDebit <= session.baselineDebit && !isClose)
+      ) {
         return {
           success: true,
           mode: "transfer",
