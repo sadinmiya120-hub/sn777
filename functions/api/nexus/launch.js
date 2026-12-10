@@ -15,6 +15,16 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isRetryableNexus(result) {
+  if (!result) return true;
+  if (result.status === 429 || result.status === 502 || result.status === 503 || result.status === 504) return true;
+  const d = result.data;
+  if (!d) return result.isHtml;
+  const codeNum = Number(d.code);
+  const msgStr = String(d.msg || d.message || "");
+  return codeNum === 7770429 || /rate\s*limit|too\s*many|try\s*again/i.test(msgStr);
+}
+
 async function callNexus(apiUrl, payload) {
   const tryPost = async (url) => {
     const res = await fetch(url, {
@@ -45,14 +55,8 @@ async function callNexus(apiUrl, payload) {
     }
   }
 
-  // Retry once on NexusGGR Rate Limit Error (7770429) or HTTP 429/502/503
-  if (
-    (result.data && Number(result.data.code) === 7770429) ||
-    result.status === 429 ||
-    result.status === 502 ||
-    result.status === 503
-  ) {
-    await sleep(480);
+  for (let retryIdx = 0; retryIdx < 2 && isRetryableNexus(result); retryIdx++) {
+    await sleep(retryIdx === 0 ? 520 : 1050);
     const retry = await tryPost(apiUrl);
     if (retry.data || retry.status < 400) {
       result = retry;
@@ -85,74 +89,129 @@ export async function onRequestPost(context) {
 
     const rawUid = String(body.uid || "").trim();
     const rawUsername = String(body.username || "").trim();
-    const preferredUser = (rawUid && !rawUid.startsWith("guest_") && !rawUid.startsWith("anon_"))
+    const isGeneric = (v) => !v || /^(guest_|anon_|user$|ব্যবহারকারী$|সম্পূর্ণ নাম$)/i.test(v);
+    const preferredUser = !isGeneric(rawUid)
       ? rawUid
-      : (rawUsername || "demo_player_sn777");
+      : (!isGeneric(rawUsername) ? rawUsername : "");
     const cleanUser = preferredUser.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
-    const userCode = `sn_${cleanUser || "player"}`.slice(0, 48);
+    const userCode = cleanUser ? `sn_${cleanUser}`.slice(0, 48) : "demo_player_sn777";
 
     const agentCode = (env && env.NEXUSGGR_AGENT_CODE) || "test_demo";
     const agentToken = (env && env.NEXUSGGR_AGENT_TOKEN) || "8ddffe7b33f270be5248f3ef3d8d25dd";
     const apiUrl = (env && env.NEXUSGGR_API_URL) || "https://api.nexusggr.dev";
 
-    // Sync transfer balance if numeric balance provided (avoid unnecessary user_create call if user exists)
-    const targetBalance = Number(String(body.balance ?? "").replace(/,/g, ""));
+    const rawBalStr = String(body.balance ?? body.client_balance ?? "").replace(/,/g, "").trim();
+    const parsedBal = rawBalStr !== "" ? Number(rawBalStr) : NaN;
+    const targetBalance = Number.isFinite(parsedBal) && parsedBal >= 0 ? Number(parsedBal.toFixed(2)) : NaN;
+
     let walletMode = "seamless";
     let userEnsured = false;
+    let syncedBalance = Number.isFinite(targetBalance) ? targetBalance : null;
+    let baselineDebit = 0;
+    let baselineCredit = 0;
 
-    if (Number.isFinite(targetBalance) && targetBalance >= 0) {
-      try {
-        let mi = await callNexus(apiUrl, {
-          method: "money_info",
-          agent_code: agentCode,
-          agent_token: agentToken,
-          user_code: userCode
-        });
+    if (Number.isFinite(targetBalance)) {
+      let mi = await callNexus(apiUrl, {
+        method: "money_info",
+        agent_code: agentCode,
+        agent_token: agentToken,
+        user_code: userCode
+      });
 
-        const isSeamless = Number(mi && mi.code) === 7770415 || /seamless/i.test(String((mi && mi.msg) || ""));
-        if (!isSeamless && (!mi || mi.status !== 1 || !mi.user || mi.user.balance === undefined)) {
-          await callNexus(apiUrl, {
+      const isSeamlessInfo = (res) => Number(res && res.code) === 7770415 || /seamless/i.test(String((res && res.msg) || ""));
+
+      if (isSeamlessInfo(mi)) {
+        walletMode = "seamless";
+      } else {
+        let createdRes = null;
+        if (!mi || mi.status !== 1 || !mi.user || mi.user.balance === undefined) {
+          await sleep(300);
+          createdRes = await callNexus(apiUrl, {
             method: "user_create",
             agent_code: agentCode,
             agent_token: agentToken,
             user_code: userCode
           }).catch(() => null);
-          userEnsured = true;
-          mi = await callNexus(apiUrl, {
-            method: "money_info",
-            agent_code: agentCode,
-            agent_token: agentToken,
-            user_code: userCode
-          }).catch(() => null);
+          if (isSeamlessInfo(createdRes)) {
+            walletMode = "seamless";
+          } else {
+            userEnsured = Boolean(createdRes && (createdRes.status === 1 || Number(createdRes.code) === 7770002));
+            await sleep(450);
+            mi = await callNexus(apiUrl, {
+              method: "money_info",
+              agent_code: agentCode,
+              agent_token: agentToken,
+              user_code: userCode
+            }).catch(() => null);
+          }
         }
 
-        if (mi && mi.status === 1 && mi.user && mi.user.balance !== undefined) {
+        if (!isSeamlessInfo(mi) && !isSeamlessInfo(createdRes)) {
+          let current = NaN;
+          if (mi && mi.status === 1 && mi.user && mi.user.balance !== undefined) {
+            current = Number(mi.user.balance);
+            baselineDebit = Number(mi.user.total_debit ?? 0) || 0;
+            baselineCredit = Number(mi.user.total_credit ?? 0) || 0;
+            userEnsured = true;
+          } else if (createdRes && (createdRes.status === 1 || Number(createdRes.code) === 7770002) && createdRes.user_balance !== undefined) {
+            current = Number(createdRes.user_balance);
+            userEnsured = true;
+          }
+
+          if (!Number.isFinite(current)) {
+            return jsonRes({
+              success: false,
+              error: (mi && (mi.msg || mi.message)) || "NexusGGR wallet could not be verified"
+            }, 400);
+          }
+
           walletMode = "transfer";
-          userEnsured = true;
-          const current = Number(mi.user.balance) || 0;
           const diff = Number((targetBalance - current).toFixed(2));
           const agentSign = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-          if (diff > 0.01) {
-            await callNexus(apiUrl, {
+
+          if (diff >= 0.01) {
+            const depRes = await callNexus(apiUrl, {
               method: "user_deposit",
               agent_code: agentCode,
               agent_token: agentToken,
               user_code: userCode,
               amount: diff,
               agent_sign: agentSign
-            }).catch(() => null);
-          } else if (diff < -0.01) {
-            await callNexus(apiUrl, {
+            });
+            if (isSeamlessInfo(depRes)) {
+              walletMode = "seamless";
+            } else if (!depRes || depRes.status !== 1 || depRes.user_balance === undefined) {
+              return jsonRes({
+                success: false,
+                error: (depRes && (depRes.msg || depRes.message)) || "মূল ব্যালেন্স গেমে ট্রান্সফার করা যায়নি।"
+              }, 400);
+            } else {
+              syncedBalance = Number(Number(depRes.user_balance).toFixed(2));
+            }
+          } else if (diff <= -0.01) {
+            const wdRes = await callNexus(apiUrl, {
               method: "user_withdraw",
               agent_code: agentCode,
               agent_token: agentToken,
               user_code: userCode,
-              amount: Math.abs(diff),
+              amount: Number(Math.abs(diff).toFixed(2)),
               agent_sign: agentSign
-            }).catch(() => null);
+            });
+            if (isSeamlessInfo(wdRes)) {
+              walletMode = "seamless";
+            } else if (!wdRes || wdRes.status !== 1 || wdRes.user_balance === undefined) {
+              return jsonRes({
+                success: false,
+                error: (wdRes && (wdRes.msg || wdRes.message)) || "মূল ব্যালেন্স সমন্বয় করা যায়নি।"
+              }, 400);
+            } else {
+              syncedBalance = Number(Number(wdRes.user_balance).toFixed(2));
+            }
+          } else {
+            syncedBalance = Number(current.toFixed(2));
           }
         }
-      } catch (_) {}
+      }
     }
 
     const launchPayload = {
@@ -167,7 +226,6 @@ export async function onRequestPost(context) {
 
     let launchData = await callNexus(apiUrl, launchPayload);
 
-    // If user didn't exist yet (no numeric balance path), create lazily and retry once
     if (
       !userEnsured &&
       launchData &&
@@ -197,7 +255,10 @@ export async function onRequestPost(context) {
       provider_code: providerCode,
       game_code: gameCode,
       user_code: userCode,
-      walletMode
+      walletMode,
+      balance: syncedBalance !== null ? Number(syncedBalance.toFixed(2)) : undefined,
+      baselineDebit,
+      baselineCredit
     }, 200);
   } catch (err) {
     return jsonRes({

@@ -2655,12 +2655,12 @@ app.post("/api/sync-balance", (req, res) => {
 
     const forceSet = source === "game";
     const updated = updateLocalUserBalance(cleanUid, numBal, 0, forceSet);
-    if (username && username !== "User" && username !== "ব্যবহারকারী") {
+    if (forceSet || (username && username !== "User" && username !== "ব্যবহারকারী")) {
       saveLocalUserStore(cleanUid, {
-        username: String(username).trim(),
+        ...(username && username !== "User" && username !== "ব্যবহারকারী" ? { username: String(username).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
         balance: updated?.balance || numBal.toFixed(2),
-        ...(forceSet ? { _forceBalance: true } : {})
+        ...(forceSet ? { _forceBalance: true, lastNexusTxAt: Date.now() } : {})
       });
     }
 
