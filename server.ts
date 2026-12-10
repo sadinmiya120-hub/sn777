@@ -566,7 +566,8 @@ function saveLocalUserStore(uid: string, profile: any) {
   try {
     if (!uid) return;
     const store = getLocalUsersStore();
-    const existing = store[uid] || store[uid.toLowerCase()] || {};
+    const uidLower = uid.toLowerCase();
+    const existing = store[uid] || store[uidLower] || {};
     const exBal = parseBalNum(existing.balance);
     const inBal = parseBalNum(profile.balance);
     let safeBalance = existing.balance;
@@ -576,6 +577,7 @@ function saveLocalUserStore(uid: string, profile: any) {
       safeBalance = (exBal !== null ? Math.max(exBal, inBal) : inBal).toFixed(2);
     }
     const cleanProfile = { ...profile };
+    const isForced = profile._forceBalance === true;
     delete cleanProfile._forceBalance;
     const updated = {
       ...existing,
@@ -586,8 +588,22 @@ function saveLocalUserStore(uid: string, profile: any) {
       updatedAt: new Date().toISOString()
     };
     store[uid] = updated;
+    if (isForced || store[uidLower]) {
+      store[uidLower] = updated;
+    }
     if (updated.username && updated.username !== "User" && updated.username !== "ব্যবহারকারী") {
       store[String(updated.username).toLowerCase()] = updated;
+    }
+    if (isForced && safeBalance !== undefined) {
+      const unameLower = updated.username && updated.username !== "User" && updated.username !== "ব্যবহারকারী"
+        ? String(updated.username).toLowerCase()
+        : "";
+      for (const [k, v] of Object.entries<any>(store)) {
+        if (!v || typeof v !== "object") continue;
+        if (v.uid === uid || v.id === uid || k.toLowerCase() === uidLower || (unameLower && v.username && String(v.username).toLowerCase() === unameLower)) {
+          store[k] = { ...v, ...updated, balance: safeBalance };
+        }
+      }
     }
     fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
   } catch (e) {
@@ -609,6 +625,9 @@ function getLocalUserBalanceExact(uidOrUsername: string): number | null {
     }
   }
   const userBal = parseBalNum(user?.balance);
+  if (user && userBal !== null && Number(user.lastNexusTxAt || 0) > 0) {
+    return userBal;
+  }
   const track = onlineUsersTracker.get(uidOrUsername) || Array.from(onlineUsersTracker.values()).find(t => t.username && t.username.toLowerCase() === key);
   const trackBal = parseBalNum(track?.balance);
   const cached = cachedUsersList.find(u => u.id === uidOrUsername || u.uid === uidOrUsername || (u.username && u.username.toLowerCase() === key));
@@ -2580,6 +2599,10 @@ app.post("/api/user-presence", async (req, res) => {
 
     const parsedBal = parseBalNum(balance);
 
+    const storePre = getLocalUsersStore();
+    const exPre = storePre[uid] || storePre[uid.toLowerCase()] || {};
+    const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 120000));
+
     const existing = onlineUsersTracker.get(uid) || { uid, username: resolvedUsername || "User", lastActiveTime: 0, isOnline: false };
     onlineUsersTracker.set(uid, {
       ...existing,
@@ -2590,12 +2613,8 @@ app.post("/api/user-presence", async (req, res) => {
       ...(deviceId ? { deviceId } : {}),
       ...(deviceInfo ? { deviceInfo } : {}),
       ...(phone ? { phone } : {}),
-      ...(parsedBal !== null ? { balance: parsedBal.toFixed(2) } : {})
+      ...(!nexusLockActive && parsedBal !== null ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
     });
-
-    const storePre = getLocalUsersStore();
-    const exPre = storePre[uid] || storePre[uid.toLowerCase()] || {};
-    const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 120000));
 
     if (parsedBal !== null && !nexusLockActive) {
       updateLocalUserBalance(uid, parsedBal, 0, false);

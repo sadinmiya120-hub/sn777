@@ -170,11 +170,12 @@
   },
   "cxnbwacermhelvaos53jgeoz2mm2": {
     "uid": "CxnBwacerMhELVaOS53jGeOz2Mm2",
-    "username": "CxnBwacerMhELVaOS53jGeOz2Mm2",
-    "balance": "1277.00",
-    "updatedAt": "2026-10-03T04:21:04.266Z",
-    "totalDeposited": 500,
-    "approvedDepositsCount": 1
+    "username": "suya12",
+    "balance": "2277.00",
+    "updatedAt": "2026-10-03T13:04:46.058Z",
+    "totalDeposited": 1500,
+    "approvedDepositsCount": 4,
+    "id": "CxnBwacerMhELVaOS53jGeOz2Mm2"
   },
   "user123": {
     "uid": "user123",
@@ -324,9 +325,14 @@
   },
   "r5zgj5ntf1eibvta6p7hfze5inx1": {
     "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
-    "username": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
-    "balance": "2077.00",
-    "updatedAt": "2026-11-29T08:20:07.049Z"
+    "username": "SKSUYA",
+    "balance": "414.10",
+    "updatedAt": "2026-12-05T02:16:42.719Z",
+    "inviteCode": "sn_YGMBUVX",
+    "rewardTier": 0,
+    "id": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
+    "totalDeposited": 0,
+    "approvedDepositsCount": 0
   },
   "sksuya": {
     "uid": "R5zgj5NTf1eIbvtA6P7Hfze5inx1",
@@ -343,8 +349,8 @@
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "1056.00",
-    "updatedAt": "2026-12-10T12:38:34.640Z",
-    "inviteCode": "sn_8EQ0DO8",
+    "updatedAt": "2026-12-10T12:53:59.648Z",
+    "inviteCode": "sn_C20MDRO",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -360,8 +366,8 @@
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "1056.00",
-    "updatedAt": "2026-12-10T12:38:34.639Z",
-    "inviteCode": "sn_8EQ0DO8",
+    "updatedAt": "2026-12-10T12:53:59.648Z",
+    "inviteCode": "sn_C20MDRO",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
@@ -377,8 +383,8 @@
     "uid": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "username": "Suya120799",
     "balance": "1056.00",
-    "updatedAt": "2026-12-10T12:38:34.640Z",
-    "inviteCode": "sn_8EQ0DO8",
+    "updatedAt": "2026-12-10T12:53:59.648Z",
+    "inviteCode": "sn_C20MDRO",
     "rewardTier": 0,
     "id": "K5iXXdhM7MNuoQrIP9ajWxdOob73",
     "totalDeposited": 0,
