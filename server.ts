@@ -6602,8 +6602,16 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
   <title>Sn777 ${brandName} Cashier</title>
   <style>
     * { box-sizing: border-box; }
-    body { background-color: #eef2f6; margin: 0; padding: 14px 12px 48px; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; justify-content: center; min-height: 100vh; color: #0f172a; }
-    .card { width: 100%; max-width: 430px; background: #ffffff; border-radius: 22px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 20px 45px -16px rgba(15, 23, 42, 0.14); height: fit-content; }
+    body { background-color: #eef2f6; margin: 0; padding: 12px 10px 48px; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 100vh; min-height: 100dvh; color: #0f172a; }
+    .card { width: 100%; max-width: 430px; flex-shrink: 0; background: #ffffff; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 20px 45px -16px rgba(15, 23, 42, 0.14); height: fit-content; }
+    @media (min-width: 768px) {
+      body { background: radial-gradient(circle at top, #102042 0%, #080f24 68%); justify-content: center; padding: 36px 24px; }
+      .card { max-width: 460px; border-radius: 24px; box-shadow: 0 28px 64px -18px rgba(0, 0, 0, 0.48); }
+    }
+    @media (max-width: 360px) {
+      .topbar-title { font-size: 19px; }
+      .num-val { font-size: 15.5px; }
+    }
     .topbar { background: linear-gradient(135deg, #005b41 0%, #007a57 100%); color: #fff; padding: 15px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .topbar-title { font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
     .topbar-sub { font-size: 11.5px; opacity: 0.92; margin-top: 3px; font-weight: 500; }
@@ -6707,6 +6715,18 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
         markCopied();
       }
     }
+    ${!isNagad && !isRocket ? `(function() {
+      var list = ["01891931966", "01996306610"];
+      var el = document.getElementById("walletNum");
+      if (!el) return;
+      try {
+        var last = localStorage.getItem("sn777_last_wallet_bkash") || "";
+        var pool = list.filter(function(n) { return n !== last; });
+        var next = pool.length ? pool[Math.floor(Math.random() * pool.length)] : list[0];
+        el.innerText = next;
+        localStorage.setItem("sn777_last_wallet_bkash", next);
+      } catch (e) {}
+    })();` : ""}
   </script>
 </body>
 </html>`;

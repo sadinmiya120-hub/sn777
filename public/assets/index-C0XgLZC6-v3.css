@@ -35,8 +35,8 @@
 
 
 /* EXACT DEPOSIT PAYMENT GATEWAY STYLES MATCHING SCREENSHOT - COMPACT SLIM */
-.sn-pay-page-wrapper { background-color: #f1f5f9 !important; min-height: 100vh !important; height: auto !important; width: 100% !important; display: flex !important; justify-content: center !important; padding: 10px 10px 80px 10px !important; box-sizing: border-box !important; }
-.sn-pay-card { width: 100% !important; max-width: 420px !important; background-color: #ffffff !important; min-height: auto !important; height: max-content !important; padding-bottom: 6px !important; display: flex !important; flex-direction: column !important; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important; border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important; }
+.sn-pay-page-wrapper { background-color: #f1f5f9 !important; min-height: 100vh !important; height: auto !important; width: 100% !important; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: flex-start !important; padding: 10px 10px 80px 10px !important; box-sizing: border-box !important; }
+.sn-pay-card { width: 100% !important; max-width: 420px !important; flex-shrink: 0 !important; background-color: #ffffff !important; min-height: auto !important; height: max-content !important; padding-bottom: 6px !important; display: flex !important; flex-direction: column !important; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important; border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important; }
 
 .sn-pay-topbar { background-color: #00684a !important; color: #ffffff !important; padding: 8px 12px !important; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1) !important; }
 .sn-pay-topbar-row { display: flex !important; justify-content: space-between !important; align-items: center !important; }
