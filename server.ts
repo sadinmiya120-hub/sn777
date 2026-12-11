@@ -6575,16 +6575,24 @@ function renderLimitNoticeHtml(customMsg?: string): string {
 }
 
 // Helper for rendering Native Cashier HTML
-function renderCashierHtml(order_no: string, amount: number, method: string, uid: string, walletNum: string = "01996306610"): string {
+function renderCashierHtml(order_no: string, amount: number, method: string, uid: string, walletNum?: string): string {
   const SHOW_AUTOPAY_NUMBER = true;
-  const isNagad = String(method).toLowerCase().includes("nagad");
-  const brandName = isNagad ? "নগদ (Nagad)" : "বিকাশ (bKash)";
+  const mLower = String(method).toLowerCase();
+  const isNagad = mLower.includes("nagad");
+  const isRocket = mLower.includes("rocket");
+  const BKASH_NUMBERS = ["01891931966", "01996306610"];
+  walletNum = walletNum || (isNagad ? "01996306610" : isRocket ? "01891931966" : BKASH_NUMBERS[Math.floor(Math.random() * BKASH_NUMBERS.length)]);
+  const brandName = isNagad ? "নগদ (Nagad)" : isRocket ? "রকেট (Rocket)" : "বিকাশ (bKash)";
   const brandGradient = isNagad
     ? "linear-gradient(135deg, #eb1c24 0%, #c8141b 100%)"
-    : "linear-gradient(135deg, #d81b60 0%, #9d174d 100%)";
+    : isRocket
+      ? "linear-gradient(135deg, #8c1569 0%, #6d0f51 100%)"
+      : "linear-gradient(135deg, #d81b60 0%, #9d174d 100%)";
   const btnStyle = isNagad
     ? "background: linear-gradient(135deg, #eb1c24 0%, #c8141b 100%); box-shadow: 0 10px 22px -6px rgba(235, 28, 36, 0.42);"
-    : "background: linear-gradient(135deg, #d81b60 0%, #9d174d 100%); box-shadow: 0 10px 22px -6px rgba(194, 24, 91, 0.42);";
+    : isRocket
+      ? "background: linear-gradient(135deg, #8c1569 0%, #6d0f51 100%); box-shadow: 0 10px 22px -6px rgba(140, 21, 105, 0.42);"
+      : "background: linear-gradient(135deg, #d81b60 0%, #9d174d 100%); box-shadow: 0 10px 22px -6px rgba(194, 24, 91, 0.42);";
 
   return `<!DOCTYPE html>
 <html lang="bn">
