@@ -157,78 +157,254 @@ app.use((req, _res, next) => {
 
 // Circuit breaker for Firestore quota exhaustion to prevent hanging requests
 let firestoreQuotaExceededUntil = 0;
+let cachedDepositsSafe: any[] = [];
+let lastDepositsFetchAt = 0;
+let cachedWithdrawalsSafe: any[] = [];
+let lastWithdrawalsFetchAt = 0;
+
+function isFirestoreQuotaError(err: any): boolean {
+  const msg = String(err?.message || err || "");
+  return (
+    err?.code === 8 ||
+    err?.status === 429 ||
+    msg.includes("Quota exceeded") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("resource-exhausted")
+  );
+}
+
+function markFirestoreQuotaBlocked(err?: any, durationMs: number = 300000) {
+  if (!err || isFirestoreQuotaError(err)) {
+    const nextUntil = Date.now() + durationMs;
+    if (nextUntil > firestoreQuotaExceededUntil) {
+      firestoreQuotaExceededUntil = nextUntil;
+      console.warn(`[Firestore Circuit Breaker] Quota exceeded — pausing Firestore calls for ${Math.round(durationMs / 1000)}s`);
+    }
+  }
+}
+
+// Durable Firestore Outbox Sync Queue (persists writes when Firestore quota is exhausted and replays automatically after reset)
+const FS_SYNC_QUEUE_FILE = path.join(process.cwd(), "data", "firestore_sync_queue.json");
+let isFlushingFsQueue = false;
+
+interface FirestoreSyncTask {
+  key: string;
+  collection: string;
+  docId: string;
+  data: Record<string, any>;
+  deltaBalance?: number;
+  updatedAt: string;
+}
+
+function getFirestoreSyncQueue(): FirestoreSyncTask[] {
+  try {
+    if (fs.existsSync(FS_SYNC_QUEUE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(FS_SYNC_QUEUE_FILE, "utf8"));
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveFirestoreSyncQueue(queue: FirestoreSyncTask[]) {
+  try {
+    fs.mkdirSync(path.dirname(FS_SYNC_QUEUE_FILE), { recursive: true });
+    fs.writeFileSync(FS_SYNC_QUEUE_FILE, JSON.stringify(queue.slice(-2000), null, 2), "utf8");
+  } catch (e) {}
+}
+
+function enqueueFirestoreSync(collection: string, docId: string, data: Record<string, any>) {
+  if (!collection || !docId || !data || typeof data !== "object") return;
+  try {
+    const cleanData = { ...data };
+    const deltaBal = typeof cleanData.__deltaBalance === "number" ? cleanData.__deltaBalance : 0;
+    delete cleanData.__deltaBalance;
+
+    const key = `${collection}/${docId}`;
+    const queue = getFirestoreSyncQueue();
+    const idx = queue.findIndex((t) => t.key === key);
+    if (idx >= 0) {
+      const prev = queue[idx];
+      const mergedDelta = (prev.deltaBalance || 0) + deltaBal;
+      const mergedData = { ...(prev.data || {}), ...cleanData };
+      // If an explicit authoritative balance was just provided, clear older delta
+      if (cleanData.balance !== undefined && deltaBal === 0) {
+        queue[idx] = {
+          key,
+          collection,
+          docId,
+          data: mergedData,
+          updatedAt: new Date().toISOString()
+        };
+      } else {
+        queue[idx] = {
+          key,
+          collection,
+          docId,
+          data: mergedData,
+          ...(mergedDelta !== 0 ? { deltaBalance: mergedDelta } : {}),
+          updatedAt: new Date().toISOString()
+        };
+      }
+    } else {
+      queue.push({
+        key,
+        collection,
+        docId,
+        data: cleanData,
+        ...(deltaBal !== 0 ? { deltaBalance: deltaBal } : {}),
+        updatedAt: new Date().toISOString()
+      });
+    }
+    saveFirestoreSyncQueue(queue);
+  } catch (e) {}
+}
+
+async function safeFirestoreSet(collection: string, docId: string, data: Record<string, any>): Promise<boolean> {
+  if (!collection || !docId || !data) return false;
+  const hasDelta = typeof data.__deltaBalance === "number" && data.__deltaBalance !== 0;
+  if (Date.now() < firestoreQuotaExceededUntil || hasDelta) {
+    enqueueFirestoreSync(collection, docId, data);
+    if (Date.now() < firestoreQuotaExceededUntil) return false;
+    // Try flushing right away if quota circuit is clear and this was a delta operation
+    flushFirestoreSyncQueue().catch(() => {});
+    return true;
+  }
+  const db = getFirestoreDb();
+  if (!db) {
+    enqueueFirestoreSync(collection, docId, data);
+    return false;
+  }
+  try {
+    const cleanData = { ...data };
+    delete cleanData.__deltaBalance;
+    await Promise.race([
+      db.collection(collection).doc(String(docId)).set(cleanData, { merge: true }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("firestore write timeout")), 1800))
+    ]);
+    return true;
+  } catch (err: any) {
+    if (isFirestoreQuotaError(err)) {
+      markFirestoreQuotaBlocked(err);
+    }
+    enqueueFirestoreSync(collection, docId, data);
+    return false;
+  }
+}
+
+async function flushFirestoreSyncQueue(): Promise<void> {
+  if (isFlushingFsQueue || Date.now() < firestoreQuotaExceededUntil) return;
+  const queue = getFirestoreSyncQueue();
+  if (queue.length === 0) return;
+  const db = getFirestoreDb();
+  if (!db) return;
+
+  isFlushingFsQueue = true;
+  try {
+    const remaining: FirestoreSyncTask[] = [...queue];
+    let processed = 0;
+    while (remaining.length > 0 && processed < 12 && Date.now() >= firestoreQuotaExceededUntil) {
+      const task = remaining[0];
+      try {
+        const docRef = db.collection(task.collection).doc(String(task.docId));
+        if (task.collection === "users" && typeof task.deltaBalance === "number" && task.deltaBalance !== 0) {
+          const snap: any = await Promise.race([
+            docRef.get(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000))
+          ]);
+          const baseFs = snap && snap.exists ? (parseBalNum(snap.data()?.balance) ?? 0) : (getLocalUserBalanceExact(task.docId) ?? 0);
+          const nextBal = Math.max(0, baseFs + task.deltaBalance).toFixed(2);
+          const payload = {
+            ...(task.data || {}),
+            balance: nextBal,
+            userBalance: nextBal,
+            mainBalance: nextBal,
+            updatedAt: new Date().toISOString()
+          };
+          await Promise.race([
+            docRef.set(payload, { merge: true }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000))
+          ]);
+          updateLocalUserBalance(task.docId, nextBal, 0, true);
+        } else {
+          await Promise.race([
+            docRef.set(task.data || {}, { merge: true }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000))
+          ]);
+        }
+        remaining.shift();
+        processed++;
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaBlocked(err);
+        }
+        break;
+      }
+    }
+    saveFirestoreSyncQueue(remaining);
+    if (processed > 0) {
+      console.log(`[Firestore Sync Queue] Flushed ${processed} queued item(s); ${remaining.length} remaining.`);
+    }
+  } finally {
+    isFlushingFsQueue = false;
+  }
+}
+
+setInterval(() => {
+  flushFirestoreSyncQueue().catch(() => {});
+}, 60000);
 
 async function getFirestoreDepositsSafe(adminApp: any) {
+  const now = Date.now();
+  if (now < firestoreQuotaExceededUntil) {
+    return cachedDepositsSafe;
+  }
+  if (cachedDepositsSafe.length > 0 && now - lastDepositsFetchAt < 120000) {
+    return cachedDepositsSafe;
+  }
   try {
-    const db = getFirestoreDb();
-    const queries = [
-      adminApp.firestore().collection("deposits").orderBy("timestamp", "desc").limit(150).get().catch(() => ({ docs: [] })),
-      db ? db.collection("deposits").orderBy("timestamp", "desc").limit(150).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] })
-    ];
-    const results = await Promise.all(queries);
-    const map = new Map<string, any>();
-    results.forEach((snap: any) => {
-      if (snap && snap.docs) {
-        snap.docs.forEach((d: any) => {
-          map.set(d.id, { id: d.id, order_no: d.id, ...d.data() });
-        });
-      }
-    });
-    
-    if (map.size > 0) {
-      return Array.from(map.values());
+    const snap = await Promise.race([
+      adminApp.firestore().collection("deposits").orderBy("timestamp", "desc").limit(100).get(),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 2500))
+    ]);
+    if (snap && snap.docs) {
+      cachedDepositsSafe = snap.docs.map((d: any) => ({ id: d.id, order_no: d.id, ...d.data() }));
+      lastDepositsFetchAt = Date.now();
+      return cachedDepositsSafe;
     }
-
-    // Fallback: Attempt REST API access
-    try {
-      const dbIds = Array.from(new Set(["(default)", CUSTOM_FS_DB_ID]));
-      const projectId = FS_PROJECT_ID;
-      const allDocs: any[] = [];
-      
-      for (const dbId of dbIds) {
-        const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/deposits?pageSize=100`;
-        const response = await fetch(url, { headers: { 'Authorization': 'Bearer ' + (await adminApp.credential.getAccessToken()).token } }).catch(() => null);
-        if (response && response.ok) {
-          const data = await response.json();
-          const docs = data.documents?.map((d: any) => {
-            const id = d.name.split('/').pop();
-            const fields: any = {};
-            for (const k in d.fields) {
-              const valObj = d.fields[k];
-              fields[k] = valObj.stringValue || valObj.integerValue || valObj.doubleValue || valObj.booleanValue;
-            }
-            return { id, order_no: id, ...fields };
-          }) || [];
-          allDocs.push(...docs);
-        }
-      }
-      return allDocs;
-    } catch (restErr) {
-      console.error("Firestore REST API fallback error:", restErr);
-      return [];
-    }
+    return cachedDepositsSafe;
   } catch (err: any) {
-    console.error("Firestore SDK get deposits error:", err);
-    return [];
+    if (isFirestoreQuotaError(err)) {
+      markFirestoreQuotaBlocked(err);
+    } else {
+      console.error("Firestore SDK get deposits error:", err?.message || err);
+    }
+    return cachedDepositsSafe;
   }
 }
 
 async function getFirestoreWithdrawalsSafe(adminApp: any) {
-  if (Date.now() < firestoreQuotaExceededUntil) {
-    return [];
+  const now = Date.now();
+  if (now < firestoreQuotaExceededUntil) {
+    return cachedWithdrawalsSafe;
+  }
+  if (cachedWithdrawalsSafe.length > 0 && now - lastWithdrawalsFetchAt < 120000) {
+    return cachedWithdrawalsSafe;
   }
   try {
     const wthSnap = await Promise.race([
       adminApp.firestore().collection("withdrawals").limit(100).get(),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 800))
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 1500))
     ]);
-    return wthSnap?.docs?.map((d: any) => ({ id: d.id, withdrawNo: d.id, ...d.data() })) || [];
+    const list = wthSnap?.docs?.map((d: any) => ({ id: d.id, withdrawNo: d.id, ...d.data() })) || [];
+    cachedWithdrawalsSafe = list;
+    lastWithdrawalsFetchAt = Date.now();
+    return list;
   } catch (err: any) {
-    if (err?.message?.includes("Quota exceeded") || err?.code === 8 || err?.message?.includes("RESOURCE_EXHAUSTED")) {
-      console.warn("Firestore quota exceeded on withdrawals, activating circuit breaker for 60s");
-      firestoreQuotaExceededUntil = Date.now() + 60000;
+    if (isFirestoreQuotaError(err)) {
+      markFirestoreQuotaBlocked(err);
     }
-    return [];
+    return cachedWithdrawalsSafe;
   }
 }
 
@@ -327,8 +503,9 @@ function getCustomFirestoreDb() {
 }
 
 async function firestoreRestPatch(collectionPath: string, docId: string, fields: Record<string, any>, targetDbId?: string): Promise<boolean> {
+  if (Date.now() < firestoreQuotaExceededUntil) return false;
   try {
-    const dbId = targetDbId || FS_DB_ID;
+    const dbId = targetDbId || TARGET_FIRESTORE_DATABASE_ID || DEFAULT_FS_DB_ID;
     const url = `https://firestore.googleapis.com/v1/projects/${FS_PROJECT_ID}/databases/${dbId}/documents/${collectionPath}/${docId}?key=${FS_API_KEY}`;
     const firestoreFields: Record<string, any> = {};
     const updateMask: string[] = [];
@@ -357,6 +534,10 @@ async function firestoreRestPatch(collectionPath: string, docId: string, fields:
       body: JSON.stringify({ fields: firestoreFields }),
       signal: AbortSignal.timeout(4000)
     });
+    if (res.status === 429) {
+      markFirestoreQuotaBlocked({ status: 429 });
+      return false;
+    }
     return res.ok;
   } catch (err: any) {
     console.warn(`[firestoreRestPatch] Error patching ${collectionPath}/${docId}:`, err?.message);
@@ -365,15 +546,13 @@ async function firestoreRestPatch(collectionPath: string, docId: string, fields:
 }
 
 async function firestoreRestGet(collectionPath: string, docId: string, targetDbId?: string): Promise<Record<string, any> | null> {
+  if (Date.now() < firestoreQuotaExceededUntil) return null;
   try {
-    const dbId = targetDbId || FS_DB_ID;
+    const dbId = targetDbId || TARGET_FIRESTORE_DATABASE_ID || DEFAULT_FS_DB_ID;
     const url = `https://firestore.googleapis.com/v1/projects/${FS_PROJECT_ID}/databases/${dbId}/documents/${collectionPath}/${docId}?key=${FS_API_KEY}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
     if (res.status === 429) {
-      if (Date.now() >= firestoreQuotaExceededUntil) {
-        console.warn(`[firestoreRestGet] HTTP 429 Quota exceeded on db=${dbId}, activating 30s circuit breaker`);
-      }
-      firestoreQuotaExceededUntil = Date.now() + 30000;
+      markFirestoreQuotaBlocked({ status: 429 });
       return null;
     }
     if (!res.ok) return null;
@@ -445,73 +624,87 @@ app.use("/api/auth-proxy", async (req, res) => {
   }
 });
 
-// Password Reset Endpoint
+// Password Reset Endpoint (with Local Store + Firebase Auth fallback during Firestore quota limits)
 app.post("/api/reset-password", async (req, res) => {
   try {
-    
-      const adminApp = getFirebaseAdmin();
+    const adminApp = getFirebaseAdmin();
     const { phone, newPassword, username } = req.body;
 
     if (!phone || !newPassword || !username) {
       return res.status(400).json({ error: "Missing phone, newPassword, or username" });
     }
 
-    const formattedPhone = `+880 ${phone}`;
-    
-    // We need to find the user in Firestore users collection
-    const db = adminApp.firestore();
-    const usersRef = db.collection("users");
-    const snapshot = await usersRef.where("phone", "==", formattedPhone).get();
-    
-    if (snapshot.empty) {
-      return res.status(404).json({ error: "User not found with this phone number." });
+    const cleanPhoneDigits = String(phone).replace(/\D/g, "");
+    const stdPhone = cleanPhoneDigits.length === 10 && cleanPhoneDigits.startsWith("1") ? "0" + cleanPhoneDigits : cleanPhoneDigits;
+    const formattedPhone = `+880 ${stdPhone}`;
+    const cleanUserLower = String(username).trim().toLowerCase();
+
+    let userId = "";
+    let userData: any = null;
+
+    // 1. Check local users store first
+    const localStore = getLocalUsersStore();
+    for (const v of Object.values<any>(localStore)) {
+      if (!v || typeof v !== "object") continue;
+      const vPhone = String(v.phone || "").replace(/\D/g, "");
+      const vStdPhone = vPhone.endsWith(stdPhone) || vPhone === stdPhone || v.phone === formattedPhone || v.phone === stdPhone;
+      if (vStdPhone || (v.username && String(v.username).toLowerCase() === cleanUserLower)) {
+        if (v.username && String(v.username).toLowerCase() === cleanUserLower) {
+          userData = v;
+          userId = String(v.uid || v.id || "").trim();
+          break;
+        }
+      }
     }
 
-    const userDoc = snapshot.docs[0];
-    const userData = userDoc.data();
-    console.log(`Found user in Firestore with ID: ${userDoc.id}, phone: ${userData.phone}, username: ${userData.username}`);
-    
-    if (userData.username.toLowerCase() !== username.toLowerCase()) {
-      console.log(`Username mismatch: Expected ${username}, Found ${userData.username}`);
+    // 2. Query Firestore if needed & quota clear
+    if ((!userId || !userData) && adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const db = adminApp.firestore();
+        const snapshot = await db.collection("users").where("phone", "==", formattedPhone).limit(1).get();
+        if (!snapshot.empty) {
+          userId = snapshot.docs[0].id;
+          userData = snapshot.docs[0].data();
+        }
+      } catch (fsErr: any) {
+        if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
+      }
+    }
+
+    // 3. Fallback to Firebase Auth email lookup (does not use Firestore quota)
+    if (!userId && adminApp) {
+      try {
+        const candidateEmail = `${cleanUserLower.replace(/\s+/g, "")}@sn777.com`;
+        const authUser = await adminApp.auth().getUserByEmail(candidateEmail);
+        if (authUser) {
+          userId = authUser.uid;
+          userData = userData || { username: String(username).trim(), email: authUser.email, phone: authUser.phoneNumber || formattedPhone };
+        }
+      } catch {}
+    }
+
+    if (!userId || !userData) {
+      return res.status(404).json({ error: "এই নাম্বার দিয়ে কোনো একাউন্ট পাওয়া যায়নি!" });
+    }
+
+    if (userData.username && userData.username.toLowerCase() !== cleanUserLower) {
       return res.status(400).json({ error: "ইউজারনেম এবং ফোন নাম্বার মিলছে না!" });
     }
 
-    const userId = userDoc.id; // Same as auth uid
+    const userRec = await adminApp.auth().getUser(userId);
+    await adminApp.auth().updateUser(userId, { password: newPassword });
+    await adminApp.auth().revokeRefreshTokens(userId).catch(() => {});
 
-    // Try to update their password in Auth and Firestore
-    console.log(`Attempting to update password for user ID: ${userId}`);
-    let userRec;
-    try {
-        userRec = await adminApp.auth().getUser(userId);
-        console.log(`User found in Auth: ${userId}, Email: ${userRec.email}`);
-        
-        // 1. Update Auth
-        await adminApp.auth().updateUser(userId, {
-          password: newPassword
-        });
-        
-        // Revoke refresh tokens to force logout
-        await adminApp.auth().revokeRefreshTokens(userId);
-        
-        // 2. Update Firestore
-        await usersRef.doc(userId).update({
-          password: newPassword
-        });
+    saveLocalUserStore(userId, { ...(userData || {}), password: newPassword });
+    await safeFirestoreSet("users", userId, { password: newPassword, updatedAt: new Date().toISOString() });
 
-        console.log(`Password updated in both Auth and Firestore for user ID: ${userId}`);
-    } catch(e: any) {
-        console.error(`Error updating user: ${e.message}`);
-        throw e;
-    }
-    
-    res.json({ success: true, message: "Password updated successfully!", email: userRec?.email });
+    return res.json({ success: true, message: "Password updated successfully!", email: userRec?.email });
   } catch (err: any) {
     console.error("Password reset error:", err);
-    console.error("Error stack:", err.stack);
-    if (err.message.includes("FIREBASE_SERVICE_ACCOUNT_KEY")) {
+    if (err.message?.includes("FIREBASE_SERVICE_ACCOUNT_KEY")) {
       return res.status(500).json({ error: "সিস্টেমটি সক্রিয় করতে অনুগ্রহ করে সেটিংস থেকে Service Account Key টি যুক্ত করুন।" });
     }
-    res.status(500).json({ error: "পাসওয়ার্ড পরিবর্তন করতে সমস্যা হচ্ছে। পরে আবার চেষ্টা করুন।" });
+    return res.status(500).json({ error: "পাসওয়ার্ড পরিবর্তন করতে সমস্যা হচ্ছে। পরে আবার চেষ্টা করুন।" });
   }
 });
 
@@ -931,29 +1124,15 @@ app.post("/api/record-transaction", async (req, res) => {
     saveLocalTransaction(safeTx);
     console.log(`[RECORD-TRANSACTION SAVED] type=${safeTx.type} id=${safeTx.id} amount=${safeTx.amount} user=${safeTx.username} status=${safeTx.status}`);
 
-    // Asynchronously sync to Firestore if admin app exists without blocking response
+    // Asynchronously sync to Firestore (or queue automatically if quota exceeded)
     (async () => {
       try {
-        const adminApp = getFirebaseAdmin();
-        if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
-          const db = adminApp.firestore();
-          if (safeTx.type === "deposit") {
-            const depRef = db.collection("deposits").doc(String(docId));
-            await Promise.race([
-              depRef.set(safeTx, { merge: true }),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500))
-            ]).catch(() => {});
-          } else if (safeTx.type === "withdraw") {
-            await Promise.race([
-              db.collection("withdrawals").doc(String(docId)).set(safeTx, { merge: true }),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500))
-            ]).catch(() => {});
-          }
-          await Promise.race([
-            db.collection("transactions").doc(String(docId)).set(safeTx, { merge: true }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500))
-          ]).catch(() => {});
+        if (safeTx.type === "deposit") {
+          await safeFirestoreSet("deposits", String(docId), safeTx);
+        } else if (safeTx.type === "withdraw") {
+          await safeFirestoreSet("withdrawals", String(docId), safeTx);
         }
+        await safeFirestoreSet("transactions", String(docId), safeTx);
       } catch (fbErr: any) {}
     })();
 
@@ -1004,21 +1183,11 @@ app.post("/api/submit-trxid", async (req, res) => {
     saveLocalTransaction(updatedDep);
     console.log(`[SUBMIT-TRXID] Order ${cleanOrderNo} updated with TrxID: ${cleanTrxId} for user ${updatedDep.username}`);
 
-    // Update Firestore deposits & transactions collections immediately
-    try {
-      const adminApp = getFirebaseAdmin();
-      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
-        const db = adminApp.firestore();
-        await Promise.race([
-          db.collection("deposits").doc(cleanOrderNo).set(updatedDep, { merge: true }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500))
-        ]).catch(() => {});
-        await Promise.race([
-          db.collection("transactions").doc(cleanOrderNo).set(updatedDep, { merge: true }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500))
-        ]).catch(() => {});
-      }
-    } catch (e) {}
+    // Update Firestore deposits & transactions collections immediately (or queue during quota limits)
+    Promise.allSettled([
+      safeFirestoreSet("deposits", cleanOrderNo, updatedDep),
+      safeFirestoreSet("transactions", cleanOrderNo, updatedDep)
+    ]).catch(() => {});
 
     return res.json({ success: true, order_no: cleanOrderNo, transactionId: cleanTrxId, deposit: updatedDep });
   } catch (err: any) {
@@ -1061,21 +1230,17 @@ app.post("/api/cancel-transaction", async (req, res) => {
       stats = recalculateUserDepositStats(targetUid);
     }
 
-    // 3. Update Firestore if accessible
+    // 3. Update Firestore (or queue automatically if quota exceeded)
     (async () => {
       try {
-        const adminApp = getFirebaseAdmin();
-        if (adminApp) {
-          const db = adminApp.firestore();
-          const cancelPayload = { status: "cancelled", cancelled: true, updatedAt: new Date().toISOString() };
-          const userStatsPayload = { totalDeposited: stats.totalDeposited, approvedDepositsCount: stats.approvedDepositsCount, updatedAt: new Date().toISOString() };
-          await Promise.allSettled([
-            db.collection("deposits").doc(targetId).set(cancelPayload, { merge: true }),
-            db.collection("transactions").doc(targetId).set(cancelPayload, { merge: true }),
-            targetUid ? db.collection("users").doc(targetUid).set(userStatsPayload, { merge: true }) : Promise.resolve(),
-            targetUid ? db.collection("users").doc(targetUid).collection("history").doc(targetId).set(cancelPayload, { merge: true }) : Promise.resolve()
-          ]);
-        }
+        const cancelPayload = { status: "cancelled", cancelled: true, updatedAt: new Date().toISOString() };
+        const userStatsPayload = { totalDeposited: stats.totalDeposited, approvedDepositsCount: stats.approvedDepositsCount, updatedAt: new Date().toISOString() };
+        await Promise.allSettled([
+          safeFirestoreSet("deposits", targetId, cancelPayload),
+          safeFirestoreSet("transactions", targetId, cancelPayload),
+          targetUid ? safeFirestoreSet("users", targetUid, userStatsPayload) : Promise.resolve(false),
+          targetUid ? safeFirestoreSet(`users/${targetUid}/history`, targetId, cancelPayload) : Promise.resolve(false)
+        ]);
       } catch (fbErr: any) {}
     })();
 
@@ -1252,24 +1417,43 @@ app.post("/api/register-user", async (req, res) => {
     const auth = adminApp.auth();
 
     const email = `${cleanUsername.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
+    const cleanLower = cleanUsername.toLowerCase();
 
-    // 1. Check if phone already used in Firestore
-    try {
-      const phoneSnap = await db.collection("users").where("phone", "in", [stdPhone, "+880 " + stdPhone, "+880" + stdPhone, stdPhone.slice(1)]).limit(1).get();
-      if (!phoneSnap.empty) {
+    // 0. Check local users store first (saves Firestore reads & works 100% during quota exhaustion)
+    const localStore = getLocalUsersStore();
+    for (const v of Object.values<any>(localStore)) {
+      if (!v || typeof v !== "object") continue;
+      const vPhoneDigits = String(v.phone || "").replace(/\D/g, "");
+      if (vPhoneDigits && (vPhoneDigits === stdPhone || vPhoneDigits === "88" + stdPhone || vPhoneDigits.endsWith(stdPhone))) {
         return res.status(400).json({ success: false, error: "এই মোবাইল নাম্বারটি ইতিমধ্যে ব্যবহৃত হয়েছে! একটি মোবাইল নাম্বারে একবারই একাউন্ট খোলা যাবে।" });
       }
-    } catch (e) {}
-
-    // 2. Check if username already exists in Firestore
-    try {
-      const userSnap = await db.collection("users").where("username", "==", cleanUsername).limit(1).get();
-      if (!userSnap.empty) {
+      if (v.username && String(v.username).toLowerCase() === cleanLower) {
         return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
       }
-    } catch (e) {}
+    }
 
-    // 3. Create or get user in Firebase Auth
+    // 1. Check if phone/username already used in Firestore (only if quota clear)
+    if (Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const phoneSnap = await db.collection("users").where("phone", "in", [stdPhone, "+880 " + stdPhone, "+880" + stdPhone, stdPhone.slice(1)]).limit(1).get();
+        if (!phoneSnap.empty) {
+          return res.status(400).json({ success: false, error: "এই মোবাইল নাম্বারটি ইতিমধ্যে ব্যবহৃত হয়েছে! একটি মোবাইল নাম্বারে একবারই একাউন্ট খোলা যাবে।" });
+        }
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+      }
+
+      try {
+        const userSnap = await db.collection("users").where("username", "==", cleanUsername).limit(1).get();
+        if (!userSnap.empty) {
+          return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
+        }
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+      }
+    }
+
+    // 2. Create or verify user in Firebase Auth
     let uid = "";
     try {
       const newAuthUser = await auth.createUser({
@@ -1280,18 +1464,24 @@ app.post("/api/register-user", async (req, res) => {
       uid = newAuthUser.uid;
     } catch (authErr: any) {
       if (authErr.code === "auth/email-already-exists") {
+        let canReuseOrphan = false;
         try {
           const existingAuth = await auth.getUserByEmail(email);
           if (existingAuth) {
-            const existingDoc = await db.collection("users").doc(existingAuth.uid).get();
-            if (!existingDoc.exists || !existingDoc.data()?.username || existingDoc.data()?.username === "User") {
-              uid = existingAuth.uid;
-              await auth.updateUser(uid, { password: cleanPassword }).catch(() => {});
-            } else {
-              return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
+            if (Date.now() >= firestoreQuotaExceededUntil) {
+              const existingDoc = await db.collection("users").doc(existingAuth.uid).get().catch((err: any) => {
+                if (isFirestoreQuotaError(err)) markFirestoreQuotaBlocked(err);
+                return null;
+              });
+              if (existingDoc && (!existingDoc.exists || !existingDoc.data()?.username || existingDoc.data()?.username === "User")) {
+                uid = existingAuth.uid;
+                await auth.updateUser(uid, { password: cleanPassword }).catch(() => {});
+                canReuseOrphan = true;
+              }
             }
           }
-        } catch (e) {
+        } catch (e) {}
+        if (!canReuseOrphan) {
           return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
         }
       } else {
@@ -1299,37 +1489,51 @@ app.post("/api/register-user", async (req, res) => {
       }
     }
 
-    // 4. Handle referral parent if provided
+    // 3. Handle referral parent if provided (check local store first, then Firestore if quota clear)
     let parentId = "";
     let affiliateParent = "";
     if (referralCode) {
       const cleanRef = String(referralCode).trim();
       const upperRef = cleanRef.toUpperCase();
-      try {
-        let refSnap = await db.collection("users").where("inviteCode", "==", cleanRef).limit(1).get().catch(() => null);
-        if ((!refSnap || refSnap.empty) && !upperRef.startsWith("SN_")) {
-          refSnap = await db.collection("users").where("inviteCode", "==", "sn_" + upperRef).limit(1).get().catch(() => null);
+      for (const v of Object.values<any>(localStore)) {
+        if (!v || typeof v !== "object") continue;
+        if (
+          v.inviteCode === cleanRef ||
+          v.inviteCode === "sn_" + upperRef ||
+          (v.username && String(v.username).toLowerCase() === cleanRef.toLowerCase())
+        ) {
+          parentId = String(v.uid || v.id || "");
+          break;
         }
-        if (!refSnap || refSnap.empty) {
-          refSnap = await db.collection("users").where("username", "==", cleanRef).limit(1).get().catch(() => null);
-        }
-        if (refSnap && !refSnap.empty) {
-          parentId = refSnap.docs[0].id;
-        }
-      } catch (e) {}
+      }
+      if (!parentId && Date.now() >= firestoreQuotaExceededUntil) {
+        try {
+          let refSnap = await db.collection("users").where("inviteCode", "==", cleanRef).limit(1).get().catch((e: any) => { if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e); return null; });
+          if ((!refSnap || refSnap.empty) && !upperRef.startsWith("SN_")) {
+            refSnap = await db.collection("users").where("inviteCode", "==", "sn_" + upperRef).limit(1).get().catch(() => null);
+          }
+          if (!refSnap || refSnap.empty) {
+            refSnap = await db.collection("users").where("username", "==", cleanRef).limit(1).get().catch(() => null);
+          }
+          if (refSnap && !refSnap.empty) {
+            parentId = refSnap.docs[0].id;
+          }
+        } catch (e) {}
+      }
       try {
         const localMatchedAff = findAffiliateByCodeOrUsername(cleanRef);
-        let affMatchSnap = await db.collection("affiliates").where("refCode", "==", upperRef).limit(1).get().catch(() => null);
-        if (!affMatchSnap || affMatchSnap.empty) {
-          affMatchSnap = await db.collection("affiliates").where("username", "==", cleanRef).limit(1).get().catch(() => null);
+        let affMatchSnap: any = null;
+        if (Date.now() >= firestoreQuotaExceededUntil) {
+          affMatchSnap = await db.collection("affiliates").where("refCode", "==", upperRef).limit(1).get().catch((e: any) => { if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e); return null; });
+          if (!affMatchSnap || affMatchSnap.empty) {
+            affMatchSnap = await db.collection("affiliates").where("username", "==", cleanRef).limit(1).get().catch(() => null);
+          }
         }
         if (affMatchSnap && !affMatchSnap.empty) {
           const affDocSnap = affMatchSnap.docs[0];
           const affData = affDocSnap.data();
           affiliateParent = affData.username || affDocSnap.id;
-          await affDocSnap.ref.set({
-            totalReferrals: (affData.totalReferrals || 0) + 1
-          }, { merge: true }).catch(() => {});
+          await safeFirestoreSet("affiliates", affDocSnap.id, { totalReferrals: (affData.totalReferrals || 0) + 1 });
           saveAffiliateRecord({ ...affData, username: affiliateParent, totalReferrals: (affData.totalReferrals || 0) + 1 });
         } else if (localMatchedAff) {
           affiliateParent = localMatchedAff.username;
@@ -1338,12 +1542,13 @@ app.post("/api/register-user", async (req, res) => {
       } catch (e) {}
     }
 
-    // 5. Write complete user profile to Firestore via Admin SDK
+    // 4. Write complete user profile locally FIRST + safeFirestoreSet (queues automatically if quota exceeded!)
     const nowIso = new Date().toISOString();
     const nowMs = Date.now();
     const inviteCode = "sn_" + Math.random().toString(36).substring(2, 9).toUpperCase();
 
     const userProfile = {
+      uid,
       name: cleanUsername,
       username: cleanUsername,
       email,
@@ -1378,8 +1583,8 @@ app.post("/api/register-user", async (req, res) => {
       isOnline: true
     };
 
-    await db.collection("users").doc(uid).set(userProfile, { merge: true }).catch(() => {});
     saveLocalUserStore(uid, userProfile);
+    await safeFirestoreSet("users", uid, userProfile);
     if (!affiliateParent && (parentId || referralCode)) {
       await creditNormalUserReferralBonus({
         referredUid: uid,
@@ -1390,7 +1595,6 @@ app.post("/api/register-user", async (req, res) => {
       }).catch(() => {});
     }
 
-    // Update in-memory trackers
     onlineUsersTracker.set(uid, {
       uid,
       username: cleanUsername,
@@ -1403,16 +1607,12 @@ app.post("/api/register-user", async (req, res) => {
     });
 
     cachedUsersList = [{ id: uid, uid, ...userProfile }, ...cachedUsersList.filter(u => u.id !== uid)];
+    const customToken = await auth.createCustomToken(uid).catch(() => "");
 
     return res.json({
       success: true,
-      user: {
-        uid,
-        username: cleanUsername,
-        email,
-        phone: stdPhone,
-        balance: "777.00"
-      }
+      customToken,
+      user: userProfile
     });
   } catch (err: any) {
     console.error("Register user error:", err);
@@ -1420,7 +1620,7 @@ app.post("/api/register-user", async (req, res) => {
   }
 });
 
-// Secure server-side login endpoint
+// Secure server-side login endpoint (with Auth + local store fallback during Firestore quota limits)
 app.post("/api/login-user", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -1428,8 +1628,9 @@ app.post("/api/login-user", async (req, res) => {
       return res.status(400).json({ success: false, error: "ইউজারনেম এবং পাসওয়ার্ড প্রদান করুন।" });
     }
     const cleanUser = String(username).trim();
+    const cleanLower = cleanUser.toLowerCase();
     const cleanPass = String(password).trim();
-    const cleanEmail = `${cleanUser.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
+    const cleanEmail = cleanUser.includes("@") ? cleanLower : `${cleanLower.replace(/\s+/g, '')}@sn777.com`;
 
     const adminApp = getFirebaseAdmin();
     if (!adminApp) {
@@ -1438,28 +1639,89 @@ app.post("/api/login-user", async (req, res) => {
     const db = adminApp.firestore();
     const auth = adminApp.auth();
 
-    let userDoc: any = null;
+    let userData: any = null;
     let uid = "";
 
-    const queries = [
-      db.collection("users").where("username", "==", cleanUser).limit(1).get(),
-      db.collection("users").where("email", "==", cleanEmail).limit(1).get(),
-      db.collection("users").where("phone", "==", cleanUser).limit(1).get()
-    ];
-    const snaps = await Promise.all(queries);
-    for (const snap of snaps) {
-      if (!snap.empty) {
-        userDoc = snap.docs[0];
-        uid = userDoc.id;
+    // 1. Check local users store & cached users first (saves 3 Firestore reads per login!)
+    const localStore = getLocalUsersStore();
+    for (const v of Object.values<any>(localStore)) {
+      if (!v || typeof v !== "object") continue;
+      const vUser = String(v.username || "").trim().toLowerCase();
+      const vEmail = String(v.email || "").trim().toLowerCase();
+      const vPhone = String(v.phone || "").trim();
+      if (vUser === cleanLower || vEmail === cleanEmail || (vPhone && vPhone === cleanUser)) {
+        userData = v;
+        uid = String(v.uid || v.id || "").trim();
         break;
       }
     }
 
-    if (!userDoc) {
+    // 2. Check Firebase Auth (does NOT consume Firestore quota)
+    if (!uid) {
+      try {
+        const authUser = await auth.getUserByEmail(cleanEmail);
+        if (authUser) {
+          uid = authUser.uid;
+          if (!userData) {
+            const exactLocalBal = getLocalUserBalanceExact(uid);
+            userData = {
+              uid,
+              username: authUser.email ? authUser.email.split("@")[0] : cleanUser,
+              name: authUser.displayName || cleanUser,
+              email: authUser.email || cleanEmail,
+              phone: authUser.phoneNumber || "",
+              status: "active",
+              balance: exactLocalBal !== null ? exactLocalBal.toFixed(2) : undefined,
+              balanceUnavailable: exactLocalBal === null,
+              totalDeposited: 0,
+              role: "user"
+            };
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Query Firestore only if needed and quota circuit breaker is clear
+    if ((!userData || !uid) && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const queries = [
+          db.collection("users").where("username", "==", cleanUser).limit(1).get(),
+          db.collection("users").where("email", "==", cleanEmail).limit(1).get(),
+          db.collection("users").where("phone", "==", cleanUser).limit(1).get()
+        ];
+        const snaps = await Promise.all(queries);
+        for (const snap of snaps) {
+          if (!snap.empty) {
+            uid = snap.docs[0].id;
+            userData = snap.docs[0].data();
+            break;
+          }
+        }
+      } catch (fsErr: any) {
+        if (isFirestoreQuotaError(fsErr)) {
+          markFirestoreQuotaBlocked(fsErr);
+        }
+      }
+    } else if (uid && Date.now() >= firestoreQuotaExceededUntil && (!userData || userData.balance === undefined)) {
+      try {
+        const docSnap = await db.collection("users").doc(uid).get();
+        if (docSnap.exists) {
+          userData = { ...(userData || {}), ...docSnap.data(), uid, balanceUnavailable: false };
+        }
+      } catch (fsErr: any) {
+        if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
+      }
+    }
+
+    if (userData && userData.balance === undefined) {
+      userData.balanceUnavailable = true;
+      userData.quotaExceeded = Date.now() < firestoreQuotaExceededUntil;
+    }
+
+    if (!userData || !uid) {
       return res.status(400).json({ success: false, error: "এই নামে আপনার কোন ইউজার অ্যাকাউন্ট নেই" });
     }
 
-    const userData = userDoc.data();
     const customToken = await auth.createCustomToken(uid).catch(() => "");
 
     return res.json({
@@ -2616,7 +2878,7 @@ app.post("/api/user-presence", async (req, res) => {
       ...(!nexusLockActive && parsedBal !== null ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
     });
 
-    if (parsedBal !== null && !nexusLockActive) {
+    if (parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exPre?.balance === undefined)) {
       updateLocalUserBalance(uid, parsedBal, 0, false);
     }
     if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode) {
@@ -2630,23 +2892,13 @@ app.post("/api/user-presence", async (req, res) => {
         ...(phone ? { phone: String(phone).trim() } : {}),
         ...(parentId && !exLocal.parentId ? { parentId: String(parentId).trim() } : {}),
         ...(rewardTier !== undefined ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
-        ...(parsedBal !== null && !nexusLockActive ? { balance: parsedBal.toFixed(2) } : {}),
+        ...(parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exLocal.balance === undefined) ? { balance: parsedBal.toFixed(2) } : {}),
         ...(mergedEarn > 0 ? { referralEarnings: mergedEarn } : {}),
         ...(mergedRefs > 0 ? { totalReferrals: mergedRefs } : {})
       });
     }
 
-    const adminApp = getFirebaseAdmin();
-    if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
-      const userUpdate: any = {
-        isOnline: online,
-        lastActive: new Date(now).toISOString(),
-        lastActiveTime: now,
-        ...(deviceInfo ? { deviceInfo } : {}),
-        ...(deviceId ? { deviceId } : {})
-      };
-      adminApp.firestore().collection("users").doc(uid).set(userUpdate, { merge: true }).catch(() => {});
-    }
+    // Presence is tracked in memory + local store; do NOT write to Firestore on heartbeats to protect daily write quota!
 
     return res.json({
       success: true,
@@ -2659,10 +2911,10 @@ app.post("/api/user-presence", async (req, res) => {
   }
 });
 
-// Sync live user balance from frontend (game wins/losses, snapshot, pre-deposit) into server local store
-app.post("/api/sync-balance", (req, res) => {
+// Sync live user balance & profile rewards (game, VIP convert, daily streak, promo, profile) into server local store + Firestore queue
+app.post("/api/sync-balance", async (req, res) => {
   try {
-    const { uid, username, phone, balance, source } = req.body || {};
+    const { uid, username, phone, balance, source, points, dailyStreak, promoRedeemed, voucherRedeemed, voucherVipRedeemed, password } = req.body || {};
     const cleanUid = String(uid || "").trim();
     if (!cleanUid || isGenericUid(cleanUid)) {
       return res.status(400).json({ success: false, error: "Invalid uid" });
@@ -2672,15 +2924,32 @@ app.post("/api/sync-balance", (req, res) => {
       return res.status(400).json({ success: false, error: "Invalid balance" });
     }
 
-    const forceSet = source === "game";
+    const forceSet = source === "game" || source === "vip" || source === "streak" || source === "promo" || source === "profile";
     const updated = updateLocalUserBalance(cleanUid, numBal, 0, forceSet);
-    if (forceSet || (username && username !== "User" && username !== "ব্যবহারকারী")) {
+    const extraFields: Record<string, any> = {};
+    if (points !== undefined) extraFields.points = Number(points) || 0;
+    if (dailyStreak !== undefined) extraFields.dailyStreak = dailyStreak;
+    if (promoRedeemed !== undefined) extraFields.promoRedeemed = Boolean(promoRedeemed);
+    if (voucherRedeemed !== undefined) extraFields.voucherRedeemed = Boolean(voucherRedeemed);
+    if (voucherVipRedeemed !== undefined) extraFields.voucherVipRedeemed = Boolean(voucherVipRedeemed);
+    if (password !== undefined && String(password).trim().length >= 6) extraFields.password = String(password).trim();
+
+    if (forceSet || Object.keys(extraFields).length > 0 || (username && username !== "User" && username !== "ব্যবহারকারী")) {
       saveLocalUserStore(cleanUid, {
         ...(username && username !== "User" && username !== "ব্যবহারকারী" ? { username: String(username).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
+        ...extraFields,
         balance: updated?.balance || numBal.toFixed(2),
         ...(forceSet ? { _forceBalance: true, lastNexusTxAt: Date.now() } : {})
       });
+    }
+
+    if (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo") {
+      safeFirestoreSet("users", cleanUid, {
+        balance: updated?.balance || numBal.toFixed(2),
+        ...extraFields,
+        updatedAt: new Date().toISOString()
+      }).catch(() => {});
     }
 
     return res.json({
@@ -2690,6 +2959,135 @@ app.post("/api/sync-balance", (req, res) => {
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Server-resilient Withdrawal endpoint (works even when Firestore quota is exhausted)
+app.post("/api/user-withdraw", async (req, res) => {
+  try {
+    const { uid, username, amount, method, bankName, accountHolder, accountNumber, phone, serialNo, fallbackBalance, fallbackTotalDeposited, fallbackApprovedCount, fallbackWithdrawEnabled } = req.body || {};
+    const cleanUid = String(uid || "").trim();
+    const wthAmt = Number(amount || 0);
+    if (!cleanUid || isGenericUid(cleanUid)) {
+      return res.status(400).json({ success: false, error: "অনুগ্রহ করে প্রথমে লগইন করুন।" });
+    }
+    if (!Number.isFinite(wthAmt) || wthAmt < 1000 || wthAmt > 25000) {
+      return res.status(400).json({ success: false, error: wthAmt < 1000 ? "সর্বনিম্ন উইথড্র ১,০০০ টাকা।" : "সর্বোচ্চ ২৫,০০০ টাকা পর্যন্ত উত্তোলন করা যাবে।" });
+    }
+
+    // 1. Check pending withdrawal in local store + Firestore (if quota clear)
+    const localList = getLocalTransactions();
+    const hasLocalPending = localList.some((t: any) =>
+      (t.uid === cleanUid || (username && t.username && String(t.username).toLowerCase() === String(username).toLowerCase())) &&
+      (t.type === "withdraw" || !!t.withdrawNo) &&
+      (t.status === "pending" || t.status === "processing")
+    );
+    if (hasLocalPending) {
+      return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
+    }
+
+    const db = getFirestoreDb();
+    let fsUserData: any = null;
+    if (db && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const wSnap = await Promise.race([
+          db.collection("withdrawals").where("uid", "==", cleanUid).where("status", "==", "pending").limit(1).get(),
+          new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+        ]);
+        if (wSnap && !wSnap.empty) {
+          return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
+        }
+        const uSnap = await Promise.race([
+          db.collection("users").doc(cleanUid).get(),
+          new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+        ]);
+        if (uSnap && uSnap.exists) fsUserData = uSnap.data();
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+      }
+    }
+
+    // 2. Resolve authoritative user balance & deposit qualification
+    const localStore = getLocalUsersStore();
+    const localUser = localStore[cleanUid] || (username ? localStore[String(username).toLowerCase()] : null) || null;
+    const stats = recalculateUserDepositStats(cleanUid);
+    const localBal = getLocalUserBalanceExact(cleanUid);
+    const fsBal = fsUserData ? parseBalNum(fsUserData.balance) : null;
+    const clientBal = parseBalNum(fallbackBalance);
+
+    const authoritativeKnown = (fsBal !== null) || (localBal !== null);
+    const curBal = fsBal !== null ? Math.max(fsBal, localBal ?? 0) : (localBal !== null ? localBal : (clientBal ?? 0));
+
+    const totalDep = Math.max(stats.totalDeposited, Number(fsUserData?.totalDeposited || 0), Number(localUser?.totalDeposited || 0), Number(fallbackTotalDeposited || 0));
+    const appCount = Math.max(stats.approvedDepositsCount, Number(fsUserData?.approvedDepositsCount || 0), Number(localUser?.approvedDepositsCount || 0), Number(fallbackApprovedCount || 0));
+    const withdrawEnabled = Boolean(fsUserData?.withdrawEnabled || localUser?.withdrawEnabled || fallbackWithdrawEnabled || (appCount >= 1 && totalDep >= 550) || totalDep >= 550);
+
+    if (!withdrawEnabled) {
+      return res.status(400).json({ success: false, requiresDeposit: true, depositStage: (appCount === 0 && totalDep === 0) ? "FIRST" : "SECOND", error: "উইথড্র চালু করতে কমপক্ষে ৫৫০ টাকা ডিপোজিট থাকতে হবে।" });
+    }
+    if (wthAmt > curBal) {
+      return res.status(400).json({ success: false, error: "আপনার পর্যাপ্ত পরিমাণ ব্যালেন্স নেই" });
+    }
+
+    const newBalNum = Math.max(0, Number((curBal - wthAmt).toFixed(2)));
+    const newBalStr = newBalNum.toFixed(2);
+    const nowIso = new Date().toISOString();
+    const wthId = `withdraw_${Date.now()}`;
+    const resolvedSerial = Number(serialNo || 100);
+    const cleanMethod = String(bankName || method || "Nagad");
+    const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
+
+    if (authoritativeKnown) {
+      updateLocalUserBalance(cleanUid, newBalStr, 0, true);
+      saveLocalUserStore(cleanUid, {
+        username: resolvedUser,
+        balance: newBalStr,
+        _forceBalance: true,
+        withdrawEnabled: true
+      });
+      await safeFirestoreSet("users", cleanUid, { balance: newBalStr, updatedAt: nowIso });
+    } else {
+      // Firestore couldn't be read & local store didn't have historical balance -> queue negative delta safely
+      saveLocalUserStore(cleanUid, {
+        username: resolvedUser,
+        balance: newBalStr,
+        _forceBalance: true,
+        withdrawEnabled: true
+      });
+      await safeFirestoreSet("users", cleanUid, { __deltaBalance: -wthAmt, updatedAt: nowIso });
+    }
+
+    const wthDoc = {
+      id: wthId,
+      order_no: wthId,
+      withdrawNo: wthId,
+      serialNo: resolvedSerial,
+      uid: cleanUid,
+      username: resolvedUser,
+      phone: String(phone || accountNumber || ""),
+      bankName: cleanMethod,
+      accountHolder: String(accountHolder || resolvedUser),
+      accountNumber: String(accountNumber || phone || ""),
+      amount: wthAmt,
+      displayAmount: wthAmt,
+      method: cleanMethod,
+      paymentMethod: cleanMethod,
+      type: "withdraw",
+      status: "pending",
+      timestamp: nowIso,
+      createdAt: nowIso,
+      description: "উইথড্র রিকোয়েস্ট (প্রসেসিং হচ্ছে)"
+    };
+
+    saveLocalTransaction(wthDoc);
+    await Promise.allSettled([
+      safeFirestoreSet("withdrawals", wthId, wthDoc),
+      safeFirestoreSet("transactions", wthId, wthDoc)
+    ]);
+
+    return res.json({ success: true, newBalance: newBalStr, withdraw: wthDoc });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "উইথড্র রিকোয়েস্ট প্রক্রিয়ায় সমস্যা হয়েছে।" });
   }
 });
 
@@ -2758,11 +3156,11 @@ app.get("/api/admin/all-users", async (req, res) => {
       return res.json({ success: true, users: cachedUsersList, onlineCount: getOnlineUsersCount() });
     }
 
-    if (now - lastUsersFetch > 30000 || cachedUsersList.length === 0) {
+    if (now - lastUsersFetch > 300000 || cachedUsersList.length === 0) {
       if (now >= firestoreQuotaExceededUntil) {
         try {
           const snap = await Promise.race([
-            adminApp.firestore().collection("users").limit(500).get(),
+            adminApp.firestore().collection("users").limit(300).get(),
             new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 6000))
           ]);
           if (snap && snap.docs) {
@@ -2770,8 +3168,8 @@ app.get("/api/admin/all-users", async (req, res) => {
             lastUsersFetch = now;
           }
         } catch (err: any) {
-          if (err?.message?.includes("Quota exceeded") || err?.code === 8 || err?.message?.includes("RESOURCE_EXHAUSTED")) {
-            firestoreQuotaExceededUntil = Date.now() + 60000;
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaBlocked(err);
           }
         }
       }
@@ -2872,67 +3270,78 @@ app.get("/api/user-transactions", async (req, res) => {
     });
 
     let firestoreList: any[] = [];
-    try {
-      const adminApp = getFirebaseAdmin();
-      if (adminApp) {
-        const db = adminApp.firestore();
-        const queries: Promise<any>[] = [];
-        if (uid) {
-          queries.push(
-            db.collection("transactions").where("uid", "==", uid).limit(100).get().catch(() => ({ docs: [] })),
-            db.collection("withdrawals").where("uid", "==", uid).limit(100).get().catch(() => ({ docs: [] })),
-            db.collection("deposits").where("uid", "==", uid).limit(100).get().catch(() => ({ docs: [] })),
-            db.collection("users").doc(uid).collection("history").limit(100).get().catch(() => ({ docs: [] }))
-          );
-        }
-        if (username) {
-          queries.push(
-            db.collection("transactions").where("username", "==", username).limit(100).get().catch(() => ({ docs: [] })),
-            db.collection("deposits").where("username", "==", username).limit(100).get().catch(() => ({ docs: [] }))
-          );
-        }
-        const results = await Promise.race([
-          Promise.all(queries),
-          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 800))
-        ]).catch(() => []);
-        for (const snap of results) {
-          if (snap && snap.docs) {
-            snap.docs.forEach((d: any) => {
-              const data = d.data();
-              const isWth = data.type === "withdraw" || !!data.withdrawNo;
-              const isDep = !isWth && (data.type === "deposit" || !!data.depositNo || String(d.id).startsWith("ORD") || String(d.id).startsWith("dep"));
-              const safeExtractIso = (val: any) => {
-                if (!val) return null;
-                if (typeof val === "object" && (val.seconds || val._seconds)) {
-                  return new Date((val.seconds || val._seconds) * 1000).toISOString();
-                }
-                if (typeof val === "string" || typeof val === "number") {
-                  const dt = new Date(val);
-                  if (!isNaN(dt.getTime())) return dt.toISOString();
-                }
-                return null;
-              };
-              const ordMatch = String(d.id || data.order_no || "").match(/ORD(\d{10,14})/i);
-              const ordIso = ordMatch ? new Date(parseInt(ordMatch[1], 10)).toISOString() : null;
-              const realCreationIso = safeExtractIso(data.createdAt) || safeExtractIso(data.timestamp) || ordIso || new Date().toISOString();
+    if (Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const adminApp = getFirebaseAdmin();
+        if (adminApp) {
+          const db = adminApp.firestore();
+          const onErr = (err: any) => {
+            if (isFirestoreQuotaError(err)) markFirestoreQuotaBlocked(err);
+            return { docs: [] };
+          };
+          const queries: Promise<any>[] = [];
+          if (uid) {
+            queries.push(
+              db.collection("transactions").where("uid", "==", uid).limit(50).get().catch(onErr),
+              db.collection("withdrawals").where("uid", "==", uid).limit(50).get().catch(onErr),
+              db.collection("deposits").where("uid", "==", uid).limit(50).get().catch(onErr),
+              db.collection("users").doc(uid).collection("history").limit(50).get().catch(onErr)
+            );
+          }
+          if (username) {
+            queries.push(
+              db.collection("transactions").where("username", "==", username).limit(50).get().catch(onErr),
+              db.collection("deposits").where("username", "==", username).limit(50).get().catch(onErr)
+            );
+          }
+          const results = await Promise.race([
+            Promise.all(queries),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200))
+          ]).catch(() => []);
+          for (const snap of results) {
+            if (snap && snap.docs) {
+              snap.docs.forEach((d: any) => {
+                const data = d.data();
+                const isWth = data.type === "withdraw" || !!data.withdrawNo;
+                const isDep = !isWth && (data.type === "deposit" || !!data.depositNo || String(d.id).startsWith("ORD") || String(d.id).startsWith("dep"));
+                const safeExtractIso = (val: any) => {
+                  if (!val) return null;
+                  if (typeof val === "object" && (val.seconds || val._seconds)) {
+                    return new Date((val.seconds || val._seconds) * 1000).toISOString();
+                  }
+                  if (typeof val === "string" || typeof val === "number") {
+                    const dt = new Date(val);
+                    if (!isNaN(dt.getTime())) return dt.toISOString();
+                  }
+                  return null;
+                };
+                const ordMatch = String(d.id || data.order_no || "").match(/ORD(\d{10,14})/i);
+                const ordIso = ordMatch ? new Date(parseInt(ordMatch[1], 10)).toISOString() : null;
+                const realCreationIso = safeExtractIso(data.createdAt) || safeExtractIso(data.timestamp) || ordIso || new Date().toISOString();
 
-              firestoreList.push({
-                ...data,
-                id: d.id,
-                type: isWth ? "withdraw" : (isDep ? "deposit" : (data.type || "deposit")),
-                status: data.status || "pending",
-                amount: Number(data.amount || 0),
-                displayAmount: Number(data.amount || 0),
-                method: data.method || data.bankName || data.paymentMethod || (isWth ? "Nagad" : "Bkash"),
-                createdAt: realCreationIso,
-                timestamp: realCreationIso
+                const txRec = {
+                  ...data,
+                  id: d.id,
+                  type: isWth ? "withdraw" : (isDep ? "deposit" : (data.type || "deposit")),
+                  status: data.status || "pending",
+                  amount: Number(data.amount || 0),
+                  displayAmount: Number(data.amount || 0),
+                  method: data.method || data.bankName || data.paymentMethod || (isWth ? "Nagad" : "Bkash"),
+                  createdAt: realCreationIso,
+                  timestamp: realCreationIso
+                };
+                firestoreList.push(txRec);
+                if (!localList.some((lt: any) => lt.id === txRec.id || lt.order_no === txRec.id)) {
+                  saveLocalTransaction(txRec);
+                }
               });
-            });
+            }
           }
         }
+      } catch (fbErr: any) {
+        if (isFirestoreQuotaError(fbErr)) markFirestoreQuotaBlocked(fbErr);
+        console.warn("Error reading from firestore collections:", fbErr);
       }
-    } catch (fbErr: any) {
-      console.warn("Error reading from firestore collections:", fbErr);
     }
 
     const map = new Map<string, any>();
@@ -3329,20 +3738,26 @@ app.post("/api/update-auth", async (req, res) => {
       console.log(`DEBUG: New password length: ${newPassword.length}`);
     }
 
-    // Pre-fetch user document from Firestore to get baseline details
+    // Pre-fetch user baseline from local store first, then Firestore only if quota allows
+    const localStore = getLocalUsersStore();
+    const localUser = localStore[uid] || {};
+    let dbEmail = localUser.email || "";
+    let dbUsername = localUser.username || "";
     const db = adminApp.firestore();
-    const userDocRef = db.collection("users").doc(uid);
-    const userDoc = await userDocRef.get();
-    let dbEmail = "";
-    let dbUsername = "";
-    if (userDoc.exists) {
-      const data = userDoc.data() || {};
-      dbEmail = data.email || "";
-      dbUsername = data.username || "";
+    if (Date.now() >= firestoreQuotaExceededUntil && (!dbEmail || !dbUsername)) {
+      try {
+        const userDoc = await db.collection("users").doc(uid).get();
+        if (userDoc.exists) {
+          const data = userDoc.data() || {};
+          dbEmail = data.email || dbEmail;
+          dbUsername = data.username || dbUsername;
+        }
+      } catch (fsErr: any) {
+        if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
+      }
     }
 
     if (newUsername) {
-      // Validate username
       const _uName = newUsername.trim();
       const _uLen = _uName.length;
       if (_uLen < 3 || _uLen > 20) {
@@ -3351,14 +3766,13 @@ app.post("/api/update-auth", async (req, res) => {
 
       authUpdate.email = `${newUsername.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
       firestoreUpdate.username = newUsername;
-      firestoreUpdate.email = authUpdate.email; // Save the email to Firestore
+      firestoreUpdate.email = authUpdate.email;
     }
     if (newPassword) {
       authUpdate.password = newPassword;
       firestoreUpdate.password = newPassword;
     }
     if (newPhone) {
-      // Validate phone: strip non-digits and normalize BD mobile
       let cleanPhone = newPhone.toString().replace(/\D/g, '');
       if (cleanPhone.startsWith("880")) {
         cleanPhone = cleanPhone.slice(3);
@@ -3372,15 +3786,20 @@ app.post("/api/update-auth", async (req, res) => {
         return res.status(400).json({ error: "দয়া করে সঠিক ১১ সংখ্যার মোবাইল নাম্বার দিন (যেমন: 01XXXXXXXXX)!" });
       }
 
-      // Check if phone number is already registered
-      const usersRef = db.collection("users");
-      const phoneQuery = await usersRef.where("phone", "==", `+880 ${cleanPhone}`).get();
-      if (!phoneQuery.empty) {
-         // Check if this phone belongs to someone else
-         const existingUser = phoneQuery.docs[0];
-         if (existingUser.id !== uid) {
-             return res.status(400).json({ error: "এই মোবাইল নাম্বারটি ইতিমধ্যে অন্য একাউন্টে ব্যবহৃত হয়েছে!" });
-         }
+      for (const [k, v] of Object.entries<any>(localStore)) {
+        if (v && (v.phone === `+880 ${cleanPhone}` || v.phone === cleanPhone) && v.uid !== uid && v.id !== uid) {
+          return res.status(400).json({ error: "এই মোবাইল নাম্বারটি ইতিমধ্যে অন্য একাউন্টে ব্যবহৃত হয়েছে!" });
+        }
+      }
+      if (Date.now() >= firestoreQuotaExceededUntil) {
+        try {
+          const phoneQuery = await db.collection("users").where("phone", "==", `+880 ${cleanPhone}`).limit(1).get();
+          if (!phoneQuery.empty && phoneQuery.docs[0].id !== uid) {
+            return res.status(400).json({ error: "এই মোবাইল নাম্বারটি ইতিমধ্যে অন্য একাউন্টে ব্যবহৃত হয়েছে!" });
+          }
+        } catch (fsErr: any) {
+          if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
+        }
       }
 
       firestoreUpdate.phone = `+880 ${cleanPhone}`;
@@ -3398,7 +3817,6 @@ app.post("/api/update-auth", async (req, res) => {
           break;
         } catch (authErr: any) {
           if (authErr.code === 'auth/user-not-found') {
-            console.log(`[update-auth] User not found in Firebase Auth. Re-creating auth record for uid: ${uid}`);
             const targetEmail = dbEmail || authUpdate.email || `${(dbUsername || uid).toLowerCase().replace(/\s+/g, '')}@sn777.com`;
             try {
               await adminApp.auth().createUser({
@@ -3411,12 +3829,10 @@ app.post("/api/update-auth", async (req, res) => {
               break;
             } catch (createErr: any) {
               if (createErr.code === 'auth/email-already-exists') {
-                console.log(`[update-auth] Email ${targetEmail} matches another user during creation. Cleaning up...`);
                 try {
                   const conflictingUser = await adminApp.auth().getUserByEmail(targetEmail);
                   if (conflictingUser && conflictingUser.uid !== uid) {
                     await adminApp.auth().deleteUser(conflictingUser.uid);
-                    // Retry creation
                     await adminApp.auth().createUser({
                       uid: uid,
                       email: targetEmail,
@@ -3426,40 +3842,32 @@ app.post("/api/update-auth", async (req, res) => {
                     success = true;
                     break;
                   }
-                } catch (cleanErr) {
-                  console.error(`[update-auth] Conflicting creation cleanup failed:`, cleanErr);
-                }
+                } catch (cleanErr) {}
               }
-              console.error(`[update-auth] Re-creation failed:`, createErr);
               lastError = createErr;
             }
           } else {
             lastError = authErr;
           }
-          console.error(`DEBUG: Auth password update FAILED (attempt ${i+1}) for user ${uid}:`, authErr);
-          await new Promise(resolve => setTimeout(resolve, 1000));
+          await new Promise(resolve => setTimeout(resolve, 600));
         }
       }
-      
       if (!success) {
         throw lastError;
       }
-      await adminApp.auth().revokeRefreshTokens(uid);
-      console.log(`DEBUG: Auth password updated successfully for user ${uid}`);
+      await adminApp.auth().revokeRefreshTokens(uid).catch(() => {});
     }
-    
+
     // Update Auth (other fields like email)
     const otherAuthUpdate: any = { ...authUpdate };
     delete otherAuthUpdate.password;
     if (Object.keys(otherAuthUpdate).length > 0) {
-      console.log(`DEBUG: Updating Auth for user ${uid} with data:`, otherAuthUpdate);
       try {
         await adminApp.auth().updateUser(uid, otherAuthUpdate);
       } catch (authErr: any) {
         if (authErr.code === 'auth/user-not-found') {
-          console.log(`[update-auth] User not found for other fields update. Re-creating auth record for uid: ${uid}`);
           const targetEmail = otherAuthUpdate.email || dbEmail || `${(dbUsername || uid).toLowerCase().replace(/\s+/g, '')}@sn777.com`;
-          const targetPassword = newPassword || (userDoc.exists ? userDoc.data()?.password : undefined) || "123456";
+          const targetPassword = newPassword || localUser.password || "123456";
           await adminApp.auth().createUser({
             uid: uid,
             email: targetEmail,
@@ -3467,17 +3875,13 @@ app.post("/api/update-auth", async (req, res) => {
             disabled: false
           });
         } else if (authErr.code === 'auth/email-already-exists') {
-          console.log(`[update-auth] Email ${otherAuthUpdate.email} matches another user during update. Cleaning up conflicting user...`);
           try {
             const conflictingUser = await adminApp.auth().getUserByEmail(otherAuthUpdate.email);
             if (conflictingUser && conflictingUser.uid !== uid) {
-              console.log(`[update-auth] Deleting conflicting Auth user with UID: ${conflictingUser.uid}`);
               await adminApp.auth().deleteUser(conflictingUser.uid);
-              // Retry update
               await adminApp.auth().updateUser(uid, otherAuthUpdate);
             }
           } catch (cleanErr) {
-            console.error(`[update-auth] Conflicting email cleanup during update failed:`, cleanErr);
             throw authErr;
           }
         } else {
@@ -3485,12 +3889,11 @@ app.post("/api/update-auth", async (req, res) => {
         }
       }
     }
-    
-    // 2. Update Firestore
+
+    // 2. Update Local User Store + Firestore (or queue automatically if quota exceeded)
     if (Object.keys(firestoreUpdate).length > 0) {
-      console.log(`DEBUG: Updating Firestore for user ${uid} with data:`, { ...firestoreUpdate, password: '***' });
-      await userDocRef.set(firestoreUpdate, { merge: true });
-      console.log(`DEBUG: Firestore updated successfully for user ${uid}.`);
+      saveLocalUserStore(uid, firestoreUpdate);
+      await safeFirestoreSet("users", uid, { ...firestoreUpdate, updatedAt: new Date().toISOString() });
     }
 
     res.json({ success: true, message: "Profile updated successfully!" });
@@ -3735,17 +4138,67 @@ app.get("/api/lookup-user", async (req, res) => {
     const auth = adminApp.auth();
     let userData: any = null;
     let userUid: string = "";
+    let quotaHit = Date.now() < firestoreQuotaExceededUntil;
 
-    // 1. Try direct doc(uid) in Firestore
-    try {
-      const docSnap = await db.collection("users").doc(rawQuery).get();
-      if (docSnap.exists) {
-        userData = docSnap.data();
-        userUid = docSnap.id;
+    // 0. Check local store & cached users first to avoid burning Firestore reads
+    const localStore = getLocalUsersStore();
+    const cleanLower = rawQuery.toLowerCase();
+    for (const v of Object.values<any>(localStore)) {
+      if (!v || typeof v !== "object") continue;
+      if (
+        v.uid === rawQuery ||
+        v.id === rawQuery ||
+        (v.username && String(v.username).toLowerCase() === cleanLower) ||
+        (v.phone && String(v.phone) === rawQuery)
+      ) {
+        userData = v;
+        userUid = String(v.uid || v.id || "");
+        break;
       }
-    } catch (e) {}
+    }
 
-    // 2. Try by Auth Email / getUserByEmail
+    // 1. Try direct doc(uid) in Firestore (only if quota allows)
+    if (!userData && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const docSnap = await db.collection("users").doc(rawQuery).get();
+        if (docSnap.exists) {
+          userData = docSnap.data();
+          userUid = docSnap.id;
+        }
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) {
+          quotaHit = true;
+          markFirestoreQuotaBlocked(e);
+        }
+      }
+    }
+
+    // 1b. Try auth.getUser(rawQuery) directly for UID queries when Firestore is unavailable
+    if (!userData && rawQuery.length >= 20 && !rawQuery.includes("@") && !rawQuery.includes(" ")) {
+      try {
+        const authByUid = await auth.getUser(rawQuery);
+        if (authByUid) {
+          userUid = authByUid.uid;
+          const localBal = getLocalUserBalanceExact(userUid);
+          const uName = authByUid.email ? authByUid.email.split("@")[0] : rawQuery;
+          userData = {
+            username: uName,
+            email: authByUid.email || "",
+            name: authByUid.displayName || uName,
+            phone: authByUid.phoneNumber || "",
+            status: "active",
+            balance: localBal !== null ? localBal.toFixed(2) : undefined,
+            balanceUnavailable: localBal === null,
+            quotaExceeded: quotaHit && localBal === null,
+            totalDeposited: 0,
+            registrationDate: authByUid.metadata.creationTime || new Date().toISOString(),
+            role: "user"
+          };
+        }
+      } catch (e) {}
+    }
+
+    // 2. Try by Auth Email / getUserByEmail (Auth does not consume Firestore quota)
     if (!userData) {
       const candidateEmails = [
         rawQuery.includes("@") ? rawQuery : `${rawQuery.toLowerCase().replace(/\s+/g, '')}@sn777.com`,
@@ -3759,13 +4212,23 @@ app.get("/api/lookup-user", async (req, res) => {
           const authUser = await auth.getUserByEmail(email);
           if (authUser) {
             userUid = authUser.uid;
-            try {
-              const docSnap = await db.collection("users").doc(authUser.uid).get();
-              if (docSnap.exists) {
-                userData = docSnap.data();
+            if (Date.now() >= firestoreQuotaExceededUntil) {
+              try {
+                const docSnap = await db.collection("users").doc(authUser.uid).get();
+                if (docSnap.exists) {
+                  userData = docSnap.data();
+                }
+              } catch (errDoc: any) {
+                if (isFirestoreQuotaError(errDoc)) {
+                  quotaHit = true;
+                  markFirestoreQuotaBlocked(errDoc);
+                }
               }
-            } catch (errDoc) {}
+            } else {
+              quotaHit = true;
+            }
             if (!userData) {
+              const localBal = getLocalUserBalanceExact(userUid);
               const uName = authUser.email ? authUser.email.split("@")[0] : rawQuery;
               userData = {
                 username: uName,
@@ -3773,7 +4236,9 @@ app.get("/api/lookup-user", async (req, res) => {
                 name: authUser.displayName || uName,
                 phone: authUser.phoneNumber || "",
                 status: "active",
-                balance: getLocalUserBalance(userUid).toFixed(2),
+                balance: localBal !== null ? localBal.toFixed(2) : undefined,
+                balanceUnavailable: localBal === null,
+                quotaExceeded: quotaHit && localBal === null,
                 totalDeposited: 0,
                 registrationDate: authUser.metadata.creationTime || new Date().toISOString(),
                 role: "user"
@@ -3785,26 +4250,36 @@ app.get("/api/lookup-user", async (req, res) => {
       }
     }
 
-    // 3. Try by username in Firestore where query
-    if (!userData) {
+    // 3. Try by username in Firestore where query (only if quota allows)
+    if (!userData && Date.now() >= firestoreQuotaExceededUntil) {
       try {
         const snap = await db.collection("users").where("username", "==", rawQuery).limit(1).get();
         if (!snap.empty) {
           userData = snap.docs[0].data();
           userUid = snap.docs[0].id;
         }
-      } catch (e) {}
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) {
+          quotaHit = true;
+          markFirestoreQuotaBlocked(e);
+        }
+      }
     }
 
-    // 4. Try by username lowercase/trimmed in Firestore
-    if (!userData) {
+    // 4. Try by username lowercase/trimmed in Firestore (only if quota allows)
+    if (!userData && Date.now() >= firestoreQuotaExceededUntil) {
       try {
         const snap = await db.collection("users").where("username", "==", rawQuery.toLowerCase()).limit(1).get();
         if (!snap.empty) {
           userData = snap.docs[0].data();
           userUid = snap.docs[0].id;
         }
-      } catch (e) {}
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) {
+          quotaHit = true;
+          markFirestoreQuotaBlocked(e);
+        }
+      }
     }
 
     // 5. Try Auth listUsers fuzzy search if still not found
@@ -3819,13 +4294,23 @@ app.get("/api/lookup-user", async (req, res) => {
         });
         if (matched) {
           userUid = matched.uid;
-          try {
-            const docSnap = await db.collection("users").doc(matched.uid).get();
-            if (docSnap.exists) {
-              userData = docSnap.data();
+          if (Date.now() >= firestoreQuotaExceededUntil) {
+            try {
+              const docSnap = await db.collection("users").doc(matched.uid).get();
+              if (docSnap.exists) {
+                userData = docSnap.data();
+              }
+            } catch (e: any) {
+              if (isFirestoreQuotaError(e)) {
+                quotaHit = true;
+                markFirestoreQuotaBlocked(e);
+              }
             }
-          } catch (e) {}
+          } else {
+            quotaHit = true;
+          }
           if (!userData) {
+            const localBal = getLocalUserBalanceExact(userUid);
             const uName = matched.email ? matched.email.split("@")[0] : rawQuery;
             userData = {
               username: uName,
@@ -3833,7 +4318,9 @@ app.get("/api/lookup-user", async (req, res) => {
               name: matched.displayName || uName,
               phone: matched.phoneNumber || "",
               status: "active",
-              balance: getLocalUserBalance(userUid).toFixed(2),
+              balance: localBal !== null ? localBal.toFixed(2) : undefined,
+              balanceUnavailable: localBal === null,
+              quotaExceeded: quotaHit && localBal === null,
               totalDeposited: 0,
               registrationDate: matched.metadata.creationTime || new Date().toISOString(),
               role: "user"
@@ -3844,10 +4331,11 @@ app.get("/api/lookup-user", async (req, res) => {
     }
 
     if (!userData) {
-      return res.json({ success: false, error: "User not found" });
+      return res.json({ success: false, error: quotaHit ? "Firestore quota exceeded" : "User not found", quotaExceeded: quotaHit });
     }
 
-    const numBal = parseFloat(String(userData.balance || "0").replace(/,/g, "")) || 0;
+    const balKnown = userData.balance !== undefined && userData.balance !== null && !userData.balanceUnavailable;
+    const numBal = balKnown ? (parseFloat(String(userData.balance).replace(/,/g, "")) || 0) : null;
     const numDep = parseFloat(String(userData.totalDeposited || "0").replace(/,/g, "")) || 0;
 
     const cleanUName = (userData.username && userData.username !== "ব্যবহারকারী" && userData.username !== "User") ? userData.username : (userData.email ? userData.email.split("@")[0] : rawQuery);
@@ -3855,16 +4343,27 @@ app.get("/api/lookup-user", async (req, res) => {
 
     return res.json({
       success: true,
+      found: true,
+      uid: userUid,
       user: {
         uid: userUid,
         username: cleanUName,
         name: cleanDisplayName,
         phone: userData.phone || "",
         email: userData.email || "",
-        balance: "৳" + numBal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        balance: numBal !== null
+          ? "৳" + numBal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : (quotaHit ? "Firestore Quota Exceeded" : "৳0.00"),
+        numericBalance: numBal !== null ? numBal.toFixed(2) : undefined,
         rawBalance: numBal,
+        balanceUnavailable: !balKnown,
+        quotaExceeded: Boolean(userData.quotaExceeded || (quotaHit && !balKnown)),
         deposit: "৳" + numDep.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
         rawDeposit: numDep,
+        totalDeposited: numDep,
+        approvedDepositsCount: Number(userData.approvedDepositsCount || 0),
+        maxDeposit: Number(userData.maxDeposit || 0),
+        withdrawEnabled: Boolean(userData.withdrawEnabled),
         role: userData.role || "user"
       }
     });
@@ -3913,7 +4412,11 @@ app.get("/api/debug-users", async (req, res) => {
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok" });
+  res.json({
+    status: "ok",
+    firestoreQuotaBlocked: Date.now() < firestoreQuotaExceededUntil,
+    syncQueueSize: getFirestoreSyncQueue().length
+  });
 });
 
 app.get("/api/debug-project", (req, res) => {
@@ -4059,36 +4562,26 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
 
   if (!alreadyCreditedToRealUser && amount > 0 && candidateUid && !isGenericUid(candidateUid)) {
     try {
-      // 1. Fetch current live Firestore user data from BOTH databases first
+      // 1. Fetch current live Firestore user data from active database (respecting quota circuit breaker)
       let uDataDefault: any = null;
       let uDataCustom: any = null;
 
-      try {
-        uDataDefault = await firestoreRestGet("users", candidateUid, DEFAULT_FS_DB_ID);
-      } catch (e) {}
-      if (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID) {
+      if (Date.now() >= firestoreQuotaExceededUntil) {
         try {
-          uDataCustom = await firestoreRestGet("users", candidateUid, CUSTOM_FS_DB_ID);
+          uDataDefault = await firestoreRestGet("users", candidateUid, DEFAULT_FS_DB_ID);
         } catch (e) {}
-      }
 
-      if (!uDataDefault && defaultDb) {
-        try {
-          const snap = await Promise.race([
-            defaultDb.collection("users").doc(candidateUid).get(),
-            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-          ]).catch(() => null);
-          if (snap && snap.exists) uDataDefault = snap.data();
-        } catch (e) {}
-      }
-      if (!uDataCustom && customDb) {
-        try {
-          const snap = await Promise.race([
-            customDb.collection("users").doc(candidateUid).get(),
-            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-          ]).catch(() => null);
-          if (snap && snap.exists) uDataCustom = snap.data();
-        } catch (e) {}
+        if (!uDataDefault && defaultDb && Date.now() >= firestoreQuotaExceededUntil) {
+          try {
+            const snap = await Promise.race([
+              defaultDb.collection("users").doc(candidateUid).get(),
+              new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+            ]);
+            if (snap && snap.exists) uDataDefault = snap.data();
+          } catch (e: any) {
+            if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+          }
+        }
       }
 
       const firestoreReadSucceeded = Boolean(uDataDefault || uDataCustom);
@@ -4150,14 +4643,10 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
         };
 
         await Promise.allSettled([
-          firestoreRestPatch("users", candidateUid, userUpdatePayload, DEFAULT_FS_DB_ID),
-          CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("users", candidateUid, userUpdatePayload, CUSTOM_FS_DB_ID) : Promise.resolve(false)
+          firestoreRestPatch("users", candidateUid, userUpdatePayload, DEFAULT_FS_DB_ID)
         ]);
-        if (defaultDb) {
+        if (defaultDb && Date.now() >= firestoreQuotaExceededUntil) {
           defaultDb.collection("users").doc(candidateUid).set(userUpdatePayload, { merge: true }).catch(() => {});
-        }
-        if (customDb) {
-          customDb.collection("users").doc(candidateUid).set(userUpdatePayload, { merge: true }).catch(() => {});
         }
 
         updateLocalUserBalance(candidateUid, fsNewBal, amount);
@@ -4178,14 +4667,10 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           totalDeposit: curDep,
           deposit: curDep,
           withdrawEnabled: (curDep >= 550 && curCount >= 1),
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
+          __deltaBalance: amount
         };
-        if (defaultDb) {
-          defaultDb.collection("users").doc(candidateUid).set(statsOnlyPayload, { merge: true }).catch(() => {});
-        }
-        if (customDb) {
-          customDb.collection("users").doc(candidateUid).set(statsOnlyPayload, { merge: true }).catch(() => {});
-        }
+        enqueueFirestoreSync("users", candidateUid, statsOnlyPayload);
 
         if (baseBal > 0) {
           const estNewBal = (baseBal + amount).toFixed(2);
@@ -4239,7 +4724,7 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
   };
   saveLocalTransaction(updatedLocal);
 
-  // Sync deposit records to BOTH Firestore databases (guaranteed via Admin SDK & REST API)
+  // Sync deposit records to Firestore cleanly (or queue automatically if quota exceeded)
   const approvedPayload = {
     id: finalOrderNo,
     order_no: finalOrderNo,
@@ -4265,27 +4750,10 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
 
   try {
     await Promise.allSettled([
-      firestoreRestPatch("deposits", finalOrderNo, approvedPayload, DEFAULT_FS_DB_ID),
-      CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("deposits", finalOrderNo, approvedPayload, CUSTOM_FS_DB_ID) : Promise.resolve(false),
-      firestoreRestPatch("transactions", finalOrderNo, approvedPayload, DEFAULT_FS_DB_ID),
-      CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("transactions", finalOrderNo, approvedPayload, CUSTOM_FS_DB_ID) : Promise.resolve(false),
-      finalUid ? firestoreRestPatch(`users/${finalUid}/history`, finalOrderNo, approvedPayload, DEFAULT_FS_DB_ID) : Promise.resolve(false),
-      (finalUid && CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID) ? firestoreRestPatch(`users/${finalUid}/history`, finalOrderNo, approvedPayload, CUSTOM_FS_DB_ID) : Promise.resolve(false)
+      safeFirestoreSet("deposits", finalOrderNo, approvedPayload),
+      safeFirestoreSet("transactions", finalOrderNo, approvedPayload),
+      finalUid ? safeFirestoreSet(`users/${finalUid}/history`, finalOrderNo, approvedPayload) : Promise.resolve(false)
     ]);
-    if (defaultDb) {
-      Promise.allSettled([
-        defaultDb.collection("deposits").doc(finalOrderNo).set(approvedPayload, { merge: true }),
-        defaultDb.collection("transactions").doc(finalOrderNo).set(approvedPayload, { merge: true }),
-        finalUid ? defaultDb.collection("users").doc(finalUid).collection("history").doc(finalOrderNo).set(approvedPayload, { merge: true }) : Promise.resolve()
-      ]).catch(() => {});
-    }
-    if (customDb) {
-      Promise.allSettled([
-        customDb.collection("deposits").doc(finalOrderNo).set(approvedPayload, { merge: true }),
-        customDb.collection("transactions").doc(finalOrderNo).set(approvedPayload, { merge: true }),
-        finalUid ? customDb.collection("users").doc(finalUid).collection("history").doc(finalOrderNo).set(approvedPayload, { merge: true }) : Promise.resolve()
-      ]).catch(() => {});
-    }
     console.log(`[approveAndCreditDeposit] Deposit ${finalOrderNo} marked approved (serverBalanceUpdated=${serverBalanceUpdated}, needsClientCredit=${needsClientCredit}).`);
   } catch (syncErr) {
     console.warn("[approveAndCreditDeposit] Firestore sync error:", syncErr);
@@ -5263,22 +5731,25 @@ app.post("/api/admin/reject-deposit", async (req, res) => {
       processedAt: new Date().toISOString()
     });
 
-    // Respond immediately to Admin Panel (<5ms)
+    if (uid && wasCredited && creditedAmount > 0) {
+      const curLocalBal = getLocalUserBalanceExact(uid);
+      if (curLocalBal !== null) {
+        updateLocalUserBalance(uid, Math.max(0, curLocalBal - creditedAmount).toFixed(2), 0, true);
+      }
+      recalculateUserDepositStats(uid);
+    }
+
     res.json({ success: true, message: "ডিপোজিট রিজেক্ট/বাতিল করা হয়েছে।" });
 
-    // Background Firestore Sync
     (async () => {
-      const adminApp = getFirebaseAdmin();
-      if (!adminApp) return;
       try {
-        const db = adminApp.firestore();
-        let depData: any = null;
-        if (!uid) {
-          const depDoc = await db.collection("deposits").doc(cleanOrderNo).get().catch(() => null);
-          if (depDoc && depDoc.exists) {
-            depData = depDoc.data();
-            uid = depData.uid;
-          }
+        const db = getFirestoreDb();
+        if (!uid && db && Date.now() >= firestoreQuotaExceededUntil) {
+          const depDoc = await db.collection("deposits").doc(cleanOrderNo).get().catch((e: any) => {
+            if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+            return null;
+          });
+          if (depDoc && depDoc.exists) uid = depDoc.data()?.uid || "";
         }
 
         const rejectPayload = {
@@ -5293,37 +5764,35 @@ app.post("/api/admin/reject-deposit", async (req, res) => {
         };
 
         const batchTasks: Promise<any>[] = [
-          db.collection("deposits").doc(cleanOrderNo).set(rejectPayload, { merge: true }),
-          db.collection("transactions").doc(cleanOrderNo).set(rejectPayload, { merge: true })
+          safeFirestoreSet("deposits", cleanOrderNo, rejectPayload),
+          safeFirestoreSet("transactions", cleanOrderNo, rejectPayload)
         ];
         if (uid) {
-          batchTasks.push(
-            db.collection("users").doc(uid).collection("history").doc(cleanOrderNo).set(rejectPayload, { merge: true })
-          );
-
-          // If this deposit was previously approved/credited, revert the user balance and deposit stats
+          batchTasks.push(safeFirestoreSet(`users/${uid}/history`, cleanOrderNo, rejectPayload));
           if (wasCredited && creditedAmount > 0) {
-            const userRef = db.collection("users").doc(uid);
-            batchTasks.push(
-              (async () => {
-                const userSnap = await userRef.get().catch(() => null);
-                if (userSnap && userSnap.exists) {
-                  const uData = userSnap.data() || {};
-                  const curBal = parseFloat(String(uData.balance || "0").replace(/,/g, "")) || 0;
-                  const newBal = Math.max(0, curBal - creditedAmount).toFixed(2);
-                  const curTotalDep = Number(uData.totalDeposited || 0);
-                  const newTotalDep = Math.max(0, curTotalDep - Number(existing.amount || creditedAmount));
-                  const curDepCount = Number(uData.approvedDepositsCount || 0);
-                  const newDepCount = Math.max(0, curDepCount - 1);
-                  await userRef.set({
-                    balance: newBal,
-                    totalDeposited: newTotalDep,
-                    approvedDepositsCount: newDepCount,
-                    updatedAt: new Date().toISOString()
-                  }, { merge: true }).catch(() => {});
-                }
-              })()
-            );
+            if (db && Date.now() >= firestoreQuotaExceededUntil) {
+              const userRef = db.collection("users").doc(uid);
+              const userSnap = await userRef.get().catch((e: any) => {
+                if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+                return null;
+              });
+              if (userSnap && userSnap.exists) {
+                const uData = userSnap.data() || {};
+                const curBal = parseFloat(String(uData.balance || "0").replace(/,/g, "")) || 0;
+                const newBal = Math.max(0, curBal - creditedAmount).toFixed(2);
+                const stats = recalculateUserDepositStats(uid);
+                batchTasks.push(safeFirestoreSet("users", uid, {
+                  balance: newBal,
+                  totalDeposited: stats.totalDeposited,
+                  approvedDepositsCount: stats.approvedDepositsCount,
+                  updatedAt: new Date().toISOString()
+                }));
+              } else {
+                batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: -creditedAmount, updatedAt: new Date().toISOString() }));
+              }
+            } else {
+              batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: -creditedAmount, updatedAt: new Date().toISOString() }));
+            }
           }
         }
         await Promise.allSettled(batchTasks);
@@ -5358,10 +5827,7 @@ app.post("/api/admin/approve-withdrawal", async (req, res) => {
     res.json({ success: true, message: "উইথড্র অ্যাপ্রুভ হয়েছে।" });
 
     (async () => {
-      const adminApp = getFirebaseAdmin();
-      if (!adminApp) return;
       try {
-        const db = adminApp.firestore();
         const payload = {
           status: "approved",
           updatedAt: new Date().toISOString(),
@@ -5369,13 +5835,11 @@ app.post("/api/admin/approve-withdrawal", async (req, res) => {
           description: "উইথড্র সফলভাবে সম্পন্ন হয়েছে (সাকসেসফুল)"
         };
         const batchTasks: Promise<any>[] = [
-          db.collection("withdrawals").doc(cleanId).set(payload, { merge: true }),
-          db.collection("transactions").doc(cleanId).set(payload, { merge: true })
+          safeFirestoreSet("withdrawals", cleanId, payload),
+          safeFirestoreSet("transactions", cleanId, payload)
         ];
         if (uid) {
-          batchTasks.push(
-            db.collection("users").doc(uid).collection("history").doc(cleanId).set(payload, { merge: true })
-          );
+          batchTasks.push(safeFirestoreSet(`users/${uid}/history`, cleanId, payload));
         }
         await Promise.allSettled(batchTasks);
       } catch (e) {}
@@ -5391,9 +5855,9 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
     const cleanId = String(id || doc_id || withdrawNo || "").trim();
     if (!cleanId) return res.status(400).json({ success: false, error: "Missing withdrawal id" });
 
-    const refundAmount = Number(amount) || 0;
     const localList = getLocalTransactions();
     const existing = localList.find((t) => t.id === cleanId || t.withdrawNo === cleanId);
+    const refundAmount = Number(amount) || Number(existing?.amount) || 0;
     let uid = reqUid || (existing && existing.uid) || "";
 
     saveLocalTransaction({
@@ -5409,13 +5873,18 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
       processedAt: new Date().toISOString()
     });
 
+    if (uid && refundAmount > 0) {
+      const curLocalBal = getLocalUserBalanceExact(uid);
+      if (curLocalBal !== null) {
+        updateLocalUserBalance(uid, (curLocalBal + refundAmount).toFixed(2), 0, true);
+      }
+    }
+
     res.json({ success: true, message: "উইথড্র রিজেক্ট/বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।" });
 
     (async () => {
-      const adminApp = getFirebaseAdmin();
-      if (!adminApp) return;
       try {
-        const db = adminApp.firestore();
+        const db = getFirestoreDb();
         const payload = {
           status: "rejected",
           cancelled: true,
@@ -5425,26 +5894,29 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
           description: "আপনার উইথড্র রিকোয়েস্টটি বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।"
         };
         const batchTasks: Promise<any>[] = [
-          db.collection("withdrawals").doc(cleanId).set(payload, { merge: true }),
-          db.collection("transactions").doc(cleanId).set(payload, { merge: true })
+          safeFirestoreSet("withdrawals", cleanId, payload),
+          safeFirestoreSet("transactions", cleanId, payload)
         ];
         if (uid) {
-          batchTasks.push(
-            db.collection("users").doc(uid).collection("history").doc(cleanId).set(payload, { merge: true })
-          );
+          batchTasks.push(safeFirestoreSet(`users/${uid}/history`, cleanId, payload));
         }
         if (uid && refundAmount > 0) {
-          const userRef = db.collection("users").doc(uid);
-          batchTasks.push(
-            (async () => {
-              const userSnap = await userRef.get().catch(() => null);
-              if (userSnap && userSnap.exists) {
-                const curBal = parseFloat(String(userSnap.data()?.balance || "0").replace(/,/g, "")) || 0;
-                const newBal = (curBal + refundAmount).toFixed(2);
-                await userRef.set({ balance: newBal, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-              }
-            })()
-          );
+          if (db && Date.now() >= firestoreQuotaExceededUntil) {
+            const userRef = db.collection("users").doc(uid);
+            const userSnap = await userRef.get().catch((e: any) => {
+              if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+              return null;
+            });
+            if (userSnap && userSnap.exists) {
+              const curBal = parseFloat(String(userSnap.data()?.balance || "0").replace(/,/g, "")) || 0;
+              const newBal = (curBal + refundAmount).toFixed(2);
+              batchTasks.push(safeFirestoreSet("users", uid, { balance: newBal, updatedAt: new Date().toISOString() }));
+            } else {
+              batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: refundAmount, updatedAt: new Date().toISOString() }));
+            }
+          } else {
+            batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: refundAmount, updatedAt: new Date().toISOString() }));
+          }
         }
         await Promise.allSettled(batchTasks);
       } catch (e) {}
@@ -5535,12 +6007,12 @@ app.post("/api/auto-check-user-deposits", async (req, res) => {
     let userDocData: any = null;
     let fetchedFromFirestore = false;
 
-    // 2. Process Firestore Deposits (throttled to avoid exhausting daily Firestore free-tier read quota!)
+    // 2. Process Firestore Deposits (strictly throttled to protect daily Firestore free-tier read quota!)
     const now = Date.now();
     const lastFsCheck = lastAutoCheckFirestoreMap.get(uid) || 0;
     const shouldQueryFirestore =
       now >= firestoreQuotaExceededUntil &&
-      (hasLocalPendingOrNeedsCredit || now - lastFsCheck >= 45000);
+      (hasLocalPendingOrNeedsCredit || now - lastFsCheck >= 180000);
 
     if (shouldQueryFirestore && (db || customDb)) {
       lastAutoCheckFirestoreMap.set(uid, now);
@@ -6936,8 +7408,7 @@ app.get("/api/user-balance", async (req, res) => {
   let rec = store[uid] || (uname ? store[uname] : null) || null;
   if (bal === null && !rec && !isGenericUid(uid)) {
     try {
-      const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID)
-        || (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? await firestoreRestGet("users", uid, CUSTOM_FS_DB_ID) : null);
+      const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
       if (fsDoc) {
         const fsBal = parseBalNum(fsDoc.balance);
         if (fsBal !== null) {
@@ -7396,9 +7867,6 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
         if (user.uid && !isGenericUid(user.uid) && Date.now() >= firestoreQuotaExceededUntil) {
           const patchBody = { balance: newBal.toFixed(2), lastGameActivity: nowIso };
           firestoreRestPatch("users", user.uid, patchBody, DEFAULT_FS_DB_ID).catch(() => {});
-          if (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID) {
-            firestoreRestPatch("users", user.uid, patchBody, CUSTOM_FS_DB_ID).catch(() => {});
-          }
         }
       }
 
@@ -7712,31 +8180,32 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
 
       if (txnId) processedNexusTxnIds.add(txnId);
 
-      // Update local store cleanly & stamp lastNexusTxAt so heartbeats don't revert bet deductions
-      updateLocalUserBalance(user.uid, newBal, 0, true);
-      saveLocalUserStore(user.uid, {
-        ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
-        balance: newBal.toFixed(2),
-        _forceBalance: true,
-        lastNexusTxAt: Date.now()
-      });
-
-      // Sync Firestore via REST (works reliably without IAM issues) + Admin SDK fallback
-      if (user.uid && !isGenericUid(user.uid) && Date.now() >= firestoreQuotaExceededUntil) {
-        const patchBody = {
+      // Guard: if user record was unreadable (e.g., Firestore quota exceeded & no local cache), never force-write 0.00!
+      const canPersistAuthoritative = Boolean(user.found || user.balance > 0 || winAmt > 0);
+      if (canPersistAuthoritative) {
+        updateLocalUserBalance(user.uid, newBal, 0, true);
+        saveLocalUserStore(user.uid, {
+          ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
           balance: newBal.toFixed(2),
-          lastGameActivity: nowIso
-        };
-        firestoreRestPatch("users", user.uid, patchBody, DEFAULT_FS_DB_ID).catch(() => {});
-        if (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID) {
-          firestoreRestPatch("users", user.uid, patchBody, CUSTOM_FS_DB_ID).catch(() => {});
-        }
-        try {
-          const adminApp = getFirebaseAdmin();
-          if (adminApp) {
-            adminApp.firestore().collection("users").doc(user.uid).set(patchBody, { merge: true }).catch(() => {});
+          _forceBalance: true,
+          lastNexusTxAt: Date.now()
+        });
+
+        if (user.uid && !isGenericUid(user.uid)) {
+          if (Date.now() >= firestoreQuotaExceededUntil) {
+            const patchBody = {
+              balance: newBal.toFixed(2),
+              lastGameActivity: nowIso
+            };
+            firestoreRestPatch("users", user.uid, patchBody, DEFAULT_FS_DB_ID).then((ok) => {
+              if (!ok) enqueueFirestoreSync("users", user.uid, patchBody);
+            }).catch(() => {});
+          } else {
+            enqueueFirestoreSync("users", user.uid, { balance: newBal.toFixed(2), lastGameActivity: nowIso });
           }
-        } catch {}
+        }
+      } else if (user.uid && !isGenericUid(user.uid) && netDelta !== 0) {
+        enqueueFirestoreSync("users", user.uid, { __deltaBalance: netDelta, lastGameActivity: nowIso });
       }
 
       const txRecordId = txnId || `NEXUS_${Date.now()}`;
