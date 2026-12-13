@@ -102,7 +102,7 @@ app.use(compression({
   threshold: 1024,
   level: 6,
   filter: (req, res) => {
-    if (req.headers["x-no-compression"]) return false;
+    if (req.headers["x-no-compression"] || req.path === "/api/admin/presence-stream") return false;
     return compression.filter(req, res);
   }
 }));
@@ -352,7 +352,7 @@ async function flushFirestoreSyncQueue(): Promise<void> {
 
 setInterval(() => {
   flushFirestoreSyncQueue().catch(() => {});
-}, 60000);
+}, 30000);
 
 async function getFirestoreDepositsSafe(adminApp: any) {
   const now = Date.now();
@@ -871,7 +871,113 @@ function recalculateUserDepositStats(uid: string): { totalDeposited: number, app
   return { totalDeposited: totalDep, approvedDepositsCount: count };
 }
 
-function updateLocalUserBalance(uidOrUsername: string, newBalance: string | number, amountAdded?: number, forceSet: boolean = false): any {
+const BALANCE_AUDIT_FILE = path.join(process.cwd(), "data", "balance_audit_log.json");
+
+function getBalanceAuditLog(): any[] {
+  try {
+    if (fs.existsSync(BALANCE_AUDIT_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(BALANCE_AUDIT_FILE, "utf8"));
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch (e) {}
+  return [];
+}
+
+function recordBalanceAudit(uid: string, username: string, oldBalance: number, newBalance: number, reason: string, source: string = "system") {
+  try {
+    if (!uid || isGenericUid(uid)) return;
+    if (Math.abs(newBalance - oldBalance) < 0.009) return;
+    const list = getBalanceAuditLog();
+    list.unshift({
+      id: `bal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      uid,
+      username: username || uid,
+      oldBalance: Number(oldBalance.toFixed(2)),
+      newBalance: Number(newBalance.toFixed(2)),
+      delta: Number((newBalance - oldBalance).toFixed(2)),
+      reason,
+      source,
+      timestamp: new Date().toISOString()
+    });
+    fs.mkdirSync(path.dirname(BALANCE_AUDIT_FILE), { recursive: true });
+    fs.writeFileSync(BALANCE_AUDIT_FILE, JSON.stringify(list.slice(0, 2000), null, 2), "utf8");
+  } catch (e) {}
+}
+
+function mirrorUsersArrayToLocal(users: any[]) {
+  if (!Array.isArray(users) || users.length === 0) return;
+  try {
+    const store = getLocalUsersStore();
+    let changed = false;
+    for (const u of users) {
+      if (!u || typeof u !== "object") continue;
+      const uId = String(u.uid || u.id || "").trim();
+      if (!uId || isGenericUid(uId)) continue;
+      const ex = store[uId] || store[uId.toLowerCase()];
+      const exBal = parseBalNum(ex?.balance);
+      const fsBal = parseBalNum(u.balance);
+      const exTs = ex?.updatedAt ? new Date(ex.updatedAt).getTime() : 0;
+      const fsTs = u.updatedAt ? new Date(u.updatedAt).getTime() : 0;
+      const exNexus = Number(ex?.lastNexusTxAt || 0);
+
+      let chosenBal = fsBal;
+      if (exBal !== null) {
+        if (exNexus > fsTs || exTs > fsTs) {
+          chosenBal = exBal;
+        } else if (fsBal === null) {
+          chosenBal = exBal;
+        }
+      }
+
+      if (!ex || (fsTs > exTs && exNexus <= fsTs) || (chosenBal !== null && chosenBal !== exBal)) {
+        const merged = {
+          ...(u || {}),
+          ...(ex || {}),
+          ...(fsTs > exTs ? u : {}),
+          uid: uId,
+          id: uId,
+          ...(chosenBal !== null ? { balance: chosenBal.toFixed(2) } : {}),
+          updatedAt: new Date(Math.max(exTs || 0, fsTs || 0, Date.now())).toISOString()
+        };
+        store[uId] = merged;
+        if (merged.username && merged.username !== "User" && merged.username !== "ব্যবহারকারী") {
+          store[String(merged.username).toLowerCase()] = merged;
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      fs.mkdirSync(path.dirname(USERS_STORE_FILE), { recursive: true });
+      fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+    }
+  } catch (e) {}
+}
+
+async function mirrorFirestoreUsersToLocal(limitCount: number = 500): Promise<number> {
+  if (Date.now() < firestoreQuotaExceededUntil) return 0;
+  const db = getFirestoreDb();
+  if (!db) return 0;
+  try {
+    const snap = await Promise.race([
+      db.collection("users").limit(limitCount).get(),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 5000))
+    ]);
+    if (snap && snap.docs) {
+      const list = snap.docs.map((d: any) => ({ id: d.id, uid: d.id, ...d.data() }));
+      mirrorUsersArrayToLocal(list);
+      if (cachedUsersList.length === 0) {
+        cachedUsersList = list;
+        lastUsersFetch = Date.now();
+      }
+      return list.length;
+    }
+  } catch (err: any) {
+    if (isFirestoreQuotaError(err)) markFirestoreQuotaBlocked(err);
+  }
+  return 0;
+}
+
+function updateLocalUserBalance(uidOrUsername: string, newBalance: string | number, amountAdded?: number, forceSet: boolean = false, auditReason?: string): any {
   if (!uidOrUsername) return null;
   const numBal = parseBalNum(newBalance);
   if (numBal === null) return null;
@@ -899,6 +1005,10 @@ function updateLocalUserBalance(uidOrUsername: string, newBalance: string | numb
   const unameLower = existing.username && existing.username !== "User" && existing.username !== "ব্যবহারকারী"
     ? String(existing.username).toLowerCase()
     : "";
+
+  if (auditReason && Math.abs(finalNum - prevBal) >= 0.01) {
+    recordBalanceAudit(String(realUid), String(existing.username || realUid), prevBal, finalNum, auditReason, "local_balance");
+  }
 
   store[realUid] = existing;
   if (unameLower) {
@@ -1362,7 +1472,8 @@ app.get("/api/admin/all-deposits", async (req, res) => {
   }
 });
 
-// Live User Presence tracking
+// Live User Presence tracking (instant SSE push + 45s TTL)
+const PRESENCE_TTL_MS = 45000;
 interface UserPresenceRecord {
   uid: string;
   username: string;
@@ -1374,19 +1485,95 @@ interface UserPresenceRecord {
   balance?: string | number;
 }
 const onlineUsersTracker = new Map<string, UserPresenceRecord>();
+const adminPresenceClients = new Set<express.Response>();
 
 function getOnlineUsersCount(): number {
   const now = Date.now();
   let count = 0;
   for (const [uid, user] of onlineUsersTracker.entries()) {
-    if (user.isOnline && now - user.lastActiveTime < 150000) {
+    if (user.isOnline === true && now - user.lastActiveTime < PRESENCE_TTL_MS) {
       count++;
-    } else if (now - user.lastActiveTime >= 300000) {
+    } else if (now - user.lastActiveTime >= 600000) {
       onlineUsersTracker.delete(uid);
     }
   }
   return count;
 }
+
+function broadcastPresenceEvent(payload: any) {
+  if (adminPresenceClients.size === 0) return;
+  const line = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const client of Array.from(adminPresenceClients)) {
+    try {
+      client.write(line);
+    } catch (e) {
+      adminPresenceClients.delete(client);
+    }
+  }
+}
+
+setInterval(() => {
+  const now = Date.now();
+  const wentOffline: UserPresenceRecord[] = [];
+  for (const [uid, user] of onlineUsersTracker.entries()) {
+    if (user.isOnline === true && now - user.lastActiveTime >= PRESENCE_TTL_MS) {
+      user.isOnline = false;
+      onlineUsersTracker.set(uid, user);
+      const cached = cachedUsersList.find((u) => u.id === uid || u.uid === uid);
+      if (cached) cached.isOnline = false;
+      wentOffline.push({ ...user });
+    } else if (now - user.lastActiveTime >= 600000) {
+      onlineUsersTracker.delete(uid);
+    }
+  }
+  if (wentOffline.length > 0) {
+    const count = getOnlineUsersCount();
+    for (const rec of wentOffline) {
+      broadcastPresenceEvent({
+        type: "presence",
+        user: { ...rec, id: rec.uid, uid: rec.uid, isOnline: false },
+        onlineCount: count,
+        ts: now
+      });
+    }
+  }
+}, 10000);
+
+app.get("/api/admin/presence-stream", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof (res as any).flushHeaders === "function") {
+    (res as any).flushHeaders();
+  }
+
+  adminPresenceClients.add(res);
+  const now = Date.now();
+  const initialSnapshot = Array.from(onlineUsersTracker.entries()).map(([uid, rec]) => ({
+    ...rec,
+    id: uid,
+    uid,
+    isOnline: Boolean(rec.isOnline === true && now - rec.lastActiveTime < PRESENCE_TTL_MS)
+  }));
+  try {
+    res.write(`data: ${JSON.stringify({ type: "snapshot", users: initialSnapshot, onlineCount: getOnlineUsersCount(), ts: now })}\n\n`);
+  } catch (e) {}
+
+  const pingTimer = setInterval(() => {
+    try {
+      res.write(`: ping ${Date.now()}\n\n`);
+    } catch (e) {
+      clearInterval(pingTimer);
+      adminPresenceClients.delete(res);
+    }
+  }, 15000);
+
+  req.on("close", () => {
+    clearInterval(pingTimer);
+    adminPresenceClients.delete(res);
+  });
+});
 
 // Secure & resilient server-side registration endpoint
 app.post("/api/register-user", async (req, res) => {
@@ -1595,7 +1782,7 @@ app.post("/api/register-user", async (req, res) => {
       }).catch(() => {});
     }
 
-    onlineUsersTracker.set(uid, {
+    const regPresence = {
       uid,
       username: cleanUsername,
       phone: stdPhone,
@@ -1604,9 +1791,17 @@ app.post("/api/register-user", async (req, res) => {
       deviceId: deviceId || "",
       lastActiveTime: nowMs,
       isOnline: true
-    });
+    };
+    onlineUsersTracker.set(uid, regPresence);
+    recordBalanceAudit(uid, cleanUsername, 0, 777, "নতুন একাউন্ট সাইনআপ বোনাস", "signup");
 
     cachedUsersList = [{ id: uid, uid, ...userProfile }, ...cachedUsersList.filter(u => u.id !== uid)];
+    broadcastPresenceEvent({
+      type: "presence",
+      user: { id: uid, uid, ...userProfile, ...regPresence },
+      onlineCount: getOnlineUsersCount(),
+      ts: nowMs
+    });
     const customToken = await auth.createCustomToken(uid).catch(() => "");
 
     return res.json({
@@ -1722,6 +1917,39 @@ app.post("/api/login-user", async (req, res) => {
       return res.status(400).json({ success: false, error: "এই নামে আপনার কোন ইউজার অ্যাকাউন্ট নেই" });
     }
 
+    // Save to local users store & push live presence immediately on login
+    const nowLoginMs = Date.now();
+    if (userData && userData.balance !== undefined) {
+      saveLocalUserStore(uid, {
+        ...userData,
+        uid,
+        isOnline: true,
+        lastActiveTime: nowLoginMs
+      });
+    }
+    const loginPresence: UserPresenceRecord = {
+      uid,
+      username: String(userData.username || cleanUser),
+      lastActiveTime: nowLoginMs,
+      isOnline: true,
+      ...(userData.phone ? { phone: String(userData.phone) } : {}),
+      ...(userData.deviceInfo ? { deviceInfo: String(userData.deviceInfo) } : {}),
+      ...(userData.balance !== undefined ? { balance: String(userData.balance) } : {})
+    };
+    onlineUsersTracker.set(uid, loginPresence);
+    const cachedIdxLogin = cachedUsersList.findIndex(u => u.id === uid || u.uid === uid);
+    if (cachedIdxLogin >= 0) {
+      cachedUsersList[cachedIdxLogin] = { ...cachedUsersList[cachedIdxLogin], isOnline: true, lastActiveTime: nowLoginMs };
+    } else {
+      cachedUsersList.unshift({ id: uid, uid, ...userData, isOnline: true, lastActiveTime: nowLoginMs });
+    }
+    broadcastPresenceEvent({
+      type: "presence",
+      user: { id: uid, uid, ...userData, ...loginPresence },
+      onlineCount: getOnlineUsersCount(),
+      ts: nowLoginMs
+    });
+
     const customToken = await auth.createCustomToken(uid).catch(() => "");
 
     return res.json({
@@ -1730,7 +1958,9 @@ app.post("/api/login-user", async (req, res) => {
       customToken,
       user: {
         uid,
-        ...userData
+        ...userData,
+        isOnline: true,
+        lastActiveTime: nowLoginMs
       }
     });
   } catch (err: any) {
@@ -2846,11 +3076,16 @@ app.post("/api/affiliate/withdraw", async (req, res) => {
 
 app.post("/api/user-presence", async (req, res) => {
   try {
-    const { uid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, balance, email, inviteCode, referralEarnings, totalReferrals, parentId, rewardTier } = req.body || {};
+    let bodyObj: any = req.body;
+    if (typeof bodyObj === "string") {
+      try { bodyObj = JSON.parse(bodyObj); } catch (e) { bodyObj = {}; }
+    }
+    const { uid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, balance, email, inviteCode, referralEarnings, totalReferrals, parentId, rewardTier } = bodyObj || {};
     if (!uid) return res.json({ success: false, error: "Missing uid" });
 
-    const now = lastActiveTime ? Number(lastActiveTime) : Date.now();
-    const online = isOnline !== false;
+    const now = Date.now();
+    const clientTs = lastActiveTime ? Number(lastActiveTime) : now;
+    const online = isOnline !== false && isOnline !== "false" && isOnline !== 0;
 
     let resolvedUsername = username;
     if (!resolvedUsername || resolvedUsername === "User" || resolvedUsername === "Unknown") {
@@ -2865,23 +3100,35 @@ app.post("/api/user-presence", async (req, res) => {
     const exPre = storePre[uid] || storePre[uid.toLowerCase()] || {};
     const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 120000));
 
-    const existing = onlineUsersTracker.get(uid) || { uid, username: resolvedUsername || "User", lastActiveTime: 0, isOnline: false };
-    onlineUsersTracker.set(uid, {
+    const existing = onlineUsersTracker.get(uid) || { uid, username: resolvedUsername || exPre?.username || "User", lastActiveTime: 0, isOnline: false };
+    const nextRecord: UserPresenceRecord = {
       ...existing,
       uid,
-      username: resolvedUsername || existing.username || "User",
-      lastActiveTime: now,
+      username: (resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") ? resolvedUsername : (existing.username || exPre?.username || "User"),
+      lastActiveTime: online ? Math.max(now, clientTs) : now,
       isOnline: online,
       ...(deviceId ? { deviceId } : {}),
       ...(deviceInfo ? { deviceInfo } : {}),
       ...(phone ? { phone } : {}),
       ...(!nexusLockActive && parsedBal !== null ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
-    });
+    };
+    onlineUsersTracker.set(uid, nextRecord);
+
+    const cachedIdx = cachedUsersList.findIndex(u => u.id === uid || u.uid === uid);
+    if (cachedIdx >= 0) {
+      cachedUsersList[cachedIdx] = {
+        ...cachedUsersList[cachedIdx],
+        isOnline: online,
+        lastActiveTime: nextRecord.lastActiveTime,
+        ...(nextRecord.deviceId ? { deviceId: nextRecord.deviceId } : {}),
+        ...(nextRecord.deviceInfo ? { deviceInfo: nextRecord.deviceInfo } : {})
+      };
+    }
 
     if (parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exPre?.balance === undefined)) {
       updateLocalUserBalance(uid, parsedBal, 0, false);
     }
-    if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode) {
+    if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode || deviceInfo || deviceId) {
       const store = getLocalUsersStore();
       const exLocal = store[uid] || {};
       const mergedEarn = Math.max(Number(exLocal.referralEarnings || 0), Number(referralEarnings || 0));
@@ -2890,6 +3137,8 @@ app.post("/api/user-presence", async (req, res) => {
         ...(resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী" ? { username: String(resolvedUsername).trim() } : {}),
         ...(inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
+        ...(deviceId ? { deviceId: String(deviceId).trim() } : {}),
+        ...(deviceInfo ? { deviceInfo: String(deviceInfo).trim() } : {}),
         ...(parentId && !exLocal.parentId ? { parentId: String(parentId).trim() } : {}),
         ...(rewardTier !== undefined ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
         ...(parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exLocal.balance === undefined) ? { balance: parsedBal.toFixed(2) } : {}),
@@ -2898,8 +3147,20 @@ app.post("/api/user-presence", async (req, res) => {
       });
     }
 
-    // Presence is tracked in memory + local store; do NOT write to Firestore on heartbeats to protect daily write quota!
+    broadcastPresenceEvent({
+      type: "presence",
+      user: {
+        ...nextRecord,
+        id: uid,
+        uid,
+        isOnline: online,
+        lastActiveTime: nextRecord.lastActiveTime
+      },
+      onlineCount: getOnlineUsersCount(),
+      ts: now
+    });
 
+    // Presence is tracked in memory + local store + SSE; zero Firestore writes on heartbeats!
     return res.json({
       success: true,
       uid,
@@ -2924,8 +3185,14 @@ app.post("/api/sync-balance", async (req, res) => {
       return res.status(400).json({ success: false, error: "Invalid balance" });
     }
 
-    const forceSet = source === "game" || source === "vip" || source === "streak" || source === "promo" || source === "profile";
-    const updated = updateLocalUserBalance(cleanUid, numBal, 0, forceSet);
+    const prevLocalBal = getLocalUserBalanceExact(cleanUid);
+    // Guard: profile syncs must never zero out an existing positive local balance
+    const isUnsafeZeroProfileDrop = (numBal === 0 && prevLocalBal !== null && prevLocalBal > 0 && (!source || source === "profile"));
+    const forceSet = !isUnsafeZeroProfileDrop && (source === "game" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
+    const safeTargetBal = isUnsafeZeroProfileDrop ? prevLocalBal! : numBal;
+    const auditNote = source && source !== "profile" ? `ব্যালেন্স আপডেট (${source})` : undefined;
+    const updated = updateLocalUserBalance(cleanUid, safeTargetBal, 0, forceSet, auditNote);
+
     const extraFields: Record<string, any> = {};
     if (points !== undefined) extraFields.points = Number(points) || 0;
     if (dailyStreak !== undefined) extraFields.dailyStreak = dailyStreak;
@@ -2939,14 +3206,14 @@ app.post("/api/sync-balance", async (req, res) => {
         ...(username && username !== "User" && username !== "ব্যবহারকারী" ? { username: String(username).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
         ...extraFields,
-        balance: updated?.balance || numBal.toFixed(2),
+        balance: updated?.balance || safeTargetBal.toFixed(2),
         ...(forceSet ? { _forceBalance: true, lastNexusTxAt: Date.now() } : {})
       });
     }
 
-    if (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo") {
+    if (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo" || source === "game") {
       safeFirestoreSet("users", cleanUid, {
-        balance: updated?.balance || numBal.toFixed(2),
+        balance: updated?.balance || safeTargetBal.toFixed(2),
         ...extraFields,
         updatedAt: new Date().toISOString()
       }).catch(() => {});
@@ -2955,7 +3222,7 @@ app.post("/api/sync-balance", async (req, res) => {
     return res.json({
       success: true,
       uid: cleanUid,
-      balance: updated?.balance || numBal.toFixed(2)
+      balance: updated?.balance || safeTargetBal.toFixed(2)
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -3038,7 +3305,7 @@ app.post("/api/user-withdraw", async (req, res) => {
     const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
 
     if (authoritativeKnown) {
-      updateLocalUserBalance(cleanUid, newBalStr, 0, true);
+      updateLocalUserBalance(cleanUid, newBalStr, 0, true, `উইথড্র রিকোয়েস্ট -৳${wthAmt}`);
       saveLocalUserStore(cleanUid, {
         username: resolvedUser,
         balance: newBalStr,
@@ -3152,20 +3419,18 @@ app.get("/api/admin/all-users", async (req, res) => {
   try {
     const now = Date.now();
     const adminApp = getFirebaseAdmin();
-    if (!adminApp) {
-      return res.json({ success: true, users: cachedUsersList, onlineCount: getOnlineUsersCount() });
-    }
 
-    if (now - lastUsersFetch > 300000 || cachedUsersList.length === 0) {
+    if (adminApp && (now - lastUsersFetch > 300000 || cachedUsersList.length === 0)) {
       if (now >= firestoreQuotaExceededUntil) {
         try {
           const snap = await Promise.race([
-            adminApp.firestore().collection("users").limit(300).get(),
+            adminApp.firestore().collection("users").limit(500).get(),
             new Promise<any>((_, reject) => setTimeout(() => reject(new Error("firestore timeout")), 6000))
           ]);
           if (snap && snap.docs) {
             cachedUsersList = snap.docs.map((d: any) => ({ id: d.id, uid: d.id, ...d.data() }));
             lastUsersFetch = now;
+            mirrorUsersArrayToLocal(cachedUsersList);
           }
         } catch (err: any) {
           if (isFirestoreQuotaError(err)) {
@@ -3181,38 +3446,59 @@ app.get("/api/admin/all-users", async (req, res) => {
     const localStore = getLocalUsersStore();
     for (const [k, v] of Object.entries<any>(localStore)) {
       if (v && (v.uid || v.id)) {
-        const uId = v.uid || v.id;
+        const uId = String(v.uid || v.id);
         const ex = usersMap.get(uId) || {};
-        usersMap.set(uId, { ...ex, ...v, id: uId, uid: uId });
+        const exTs = ex.updatedAt ? new Date(ex.updatedAt).getTime() : 0;
+        const vTs = v.updatedAt ? new Date(v.updatedAt).getTime() : 0;
+        const exNexus = Number(v.lastNexusTxAt || 0);
+        const preferLocal = exNexus > exTs || vTs >= exTs || ex.balance === undefined;
+        usersMap.set(uId, {
+          ...ex,
+          ...v,
+          ...(preferLocal ? {} : { balance: ex.balance, totalDeposited: ex.totalDeposited ?? v.totalDeposited, approvedDepositsCount: ex.approvedDepositsCount ?? v.approvedDepositsCount }),
+          id: uId,
+          uid: uId
+        });
       }
     }
 
     for (const [uid, track] of onlineUsersTracker.entries()) {
-      if (!usersMap.has(uid)) {
+      const existing = usersMap.get(uid);
+      if (!existing) {
         usersMap.set(uid, {
           id: uid,
           uid,
           username: track.username || "User",
           phone: track.phone || "",
           deviceInfo: track.deviceInfo || "",
+          balance: track.balance !== undefined ? track.balance : "0.00",
           lastActiveTime: track.lastActiveTime,
           isOnline: track.isOnline
+        });
+      } else {
+        usersMap.set(uid, {
+          ...existing,
+          deviceInfo: track.deviceInfo || existing.deviceInfo || "",
+          deviceId: track.deviceId || existing.deviceId || "",
+          phone: existing.phone || track.phone || ""
         });
       }
     }
 
     const mergedUsers = Array.from(usersMap.values()).map(u => {
-      const track = onlineUsersTracker.get(u.id || u.uid);
-      let lastActiveTime = u.lastActiveTime;
+      const uId = String(u.id || u.uid);
+      const track = onlineUsersTracker.get(uId);
+      let lastActiveTime = u.lastActiveTime || 0;
       if (!lastActiveTime && u.lastActive) {
         lastActiveTime = u.lastActive.toDate ? u.lastActive.toDate().getTime() : new Date(u.lastActive).getTime();
       }
-      if (track && track.lastActiveTime > (lastActiveTime || 0)) {
-        lastActiveTime = track.lastActiveTime;
+      if (track && track.lastActiveTime) {
+        lastActiveTime = Math.max(lastActiveTime || 0, track.lastActiveTime);
       }
 
-      const isOnline = (track && track.isOnline && (now - track.lastActiveTime < 150000)) ||
-                       (u.isOnline !== false && lastActiveTime && (now - lastActiveTime < 150000));
+      const isOnline = track
+        ? Boolean(track.isOnline === true && track.lastActiveTime && (now - track.lastActiveTime < PRESENCE_TTL_MS))
+        : Boolean(u.isOnline === true && lastActiveTime && (now - lastActiveTime < PRESENCE_TTL_MS));
 
       let resolvedUsername = u.username;
       if (!resolvedUsername || resolvedUsername === "User" || resolvedUsername === "Unknown") {
@@ -3225,13 +3511,15 @@ app.get("/api/admin/all-users", async (req, res) => {
 
       return {
         ...u,
+        id: uId,
+        uid: uId,
         username: resolvedUsername || "User",
         name: u.name || resolvedUsername || "User",
         status: u.status || "active",
         balance: u.balance !== undefined ? u.balance : "0.00",
         phone: u.phone || track?.phone || "",
         lastActiveTime: lastActiveTime || 0,
-        isOnline: !!isOnline
+        isOnline
       };
     });
 
@@ -3249,6 +3537,126 @@ app.get("/api/admin/all-users", async (req, res) => {
       total: mergedUsers.length,
       onlineCount: mergedUsers.filter(u => u.isOnline).length
     });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/admin/toggle-user-status", async (req, res) => {
+  try {
+    const { uid, status } = req.body || {};
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid || isGenericUid(cleanUid)) {
+      return res.status(400).json({ success: false, error: "Invalid uid" });
+    }
+    const nextStatus = status === "disabled" ? "disabled" : "active";
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, any> = {
+      status: nextStatus,
+      isBlocked: nextStatus === "disabled",
+      ...(nextStatus === "disabled" ? { disabledAt: nowIso, isOnline: false } : { disabledAt: null })
+    };
+
+    saveLocalUserStore(cleanUid, patch);
+    const cached = cachedUsersList.find(u => u.id === cleanUid || u.uid === cleanUid);
+    if (cached) Object.assign(cached, patch);
+
+    if (nextStatus === "disabled") {
+      const tr = onlineUsersTracker.get(cleanUid);
+      if (tr) {
+        tr.isOnline = false;
+        onlineUsersTracker.set(cleanUid, tr);
+        broadcastPresenceEvent({
+          type: "presence",
+          user: { ...tr, id: cleanUid, uid: cleanUid, isOnline: false },
+          onlineCount: getOnlineUsersCount(),
+          ts: Date.now()
+        });
+      }
+    }
+
+    safeFirestoreSet("users", cleanUid, { ...patch, updatedAt: nowIso }).catch(() => {});
+    return res.json({ success: true, uid: cleanUid, status: nextStatus });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/admin/update-user", async (req, res) => {
+  try {
+    const { uid, phone, password, balance, totalDeposited, approvedDepositsCount, registrationDate } = req.body || {};
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid || isGenericUid(cleanUid)) {
+      return res.status(400).json({ success: false, error: "Invalid uid" });
+    }
+
+    const nowIso = new Date().toISOString();
+    const store = getLocalUsersStore();
+    const existing = store[cleanUid] || store[cleanUid.toLowerCase()] || {};
+    const prevBal = getLocalUserBalanceExact(cleanUid) ?? parseBalNum(existing.balance) ?? 0;
+
+    const patch: Record<string, any> = { updatedAt: nowIso };
+    if (phone !== undefined) patch.phone = String(phone).trim();
+    if (password !== undefined && String(password).trim()) patch.password = String(password).trim();
+    if (totalDeposited !== undefined && totalDeposited !== "") patch.totalDeposited = Number(totalDeposited) || 0;
+    if (approvedDepositsCount !== undefined && approvedDepositsCount !== "") {
+      patch.approvedDepositsCount = Number(approvedDepositsCount) || 0;
+    }
+    if (registrationDate !== undefined && String(registrationDate).trim()) {
+      patch.registrationDate = String(registrationDate).trim();
+    }
+    const nextDep = patch.totalDeposited !== undefined ? patch.totalDeposited : Number(existing.totalDeposited || 0);
+    const nextCount = patch.approvedDepositsCount !== undefined ? patch.approvedDepositsCount : Number(existing.approvedDepositsCount || 0);
+    if (nextDep >= 550 && nextCount >= 1) patch.withdrawEnabled = true;
+
+    const parsedNewBal = parseBalNum(balance);
+    if (parsedNewBal !== null) {
+      const balStr = parsedNewBal.toFixed(2);
+      patch.balance = balStr;
+      patch.userBalance = balStr;
+      patch.mainBalance = balStr;
+      updateLocalUserBalance(cleanUid, balStr, 0, true, `এডমিন এডিট (৳${prevBal.toFixed(2)} -> ৳${balStr})`);
+      saveLocalUserStore(cleanUid, { ...patch, _forceBalance: true, lastNexusTxAt: Date.now() });
+    } else {
+      saveLocalUserStore(cleanUid, patch);
+    }
+
+    const cached = cachedUsersList.find(u => u.id === cleanUid || u.uid === cleanUid);
+    if (cached) Object.assign(cached, patch);
+
+    if (patch.password && patch.password.length >= 6) {
+      try {
+        const adminApp = getFirebaseAdmin();
+        if (adminApp) {
+          await adminApp.auth().updateUser(cleanUid, { password: patch.password }).catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    safeFirestoreSet("users", cleanUid, patch).catch(() => {});
+
+    return res.json({
+      success: true,
+      uid: cleanUid,
+      user: { ...(existing || {}), ...patch, id: cleanUid, uid: cleanUid }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get("/api/admin/balance-history", (req, res) => {
+  try {
+    const uid = String(req.query.uid || "").trim();
+    const username = String(req.query.username || "").trim().toLowerCase();
+    const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || "100"), 10) || 100));
+    let logs = getBalanceAuditLog();
+    if (uid) {
+      logs = logs.filter((l: any) => l.uid === uid);
+    } else if (username) {
+      logs = logs.filter((l: any) => String(l.username || "").toLowerCase() === username);
+    }
+    return res.json({ success: true, logs: logs.slice(0, limit), total: logs.length });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -3344,6 +3752,25 @@ app.get("/api/user-transactions", async (req, res) => {
       }
     }
 
+    const getTxCreationTime = (t: any) => {
+      if (!t) return 0;
+      const idStr = String(t.id || t.order_no || t.orderId || t.depositNo || t.withdrawNo || "");
+      const m = idStr.match(/ORD(\d{10,14})/i);
+      if (m && m[1]) {
+        const num = parseInt(m[1], 10);
+        if (!isNaN(num) && num > 1600000000000 && num < 2500000000000) return num;
+      }
+      if (t.createdAt) {
+        const time = new Date(t.createdAt).getTime();
+        if (!isNaN(time) && time > 0) return time;
+      }
+      if (t.timestamp) {
+        const time = new Date(t.timestamp).getTime();
+        if (!isNaN(time) && time > 0) return time;
+      }
+      return 0;
+    };
+
     const map = new Map<string, any>();
     for (const item of [...firestoreList, ...localList]) {
       if (
@@ -3381,25 +3808,6 @@ app.get("/api/user-transactions", async (req, res) => {
         });
       }
     }
-
-    const getTxCreationTime = (t: any) => {
-      if (!t) return 0;
-      const idStr = String(t.id || t.order_no || t.orderId || t.depositNo || t.withdrawNo || "");
-      const m = idStr.match(/ORD(\d{10,14})/i);
-      if (m && m[1]) {
-        const num = parseInt(m[1], 10);
-        if (!isNaN(num) && num > 1600000000000 && num < 2500000000000) return num;
-      }
-      if (t.createdAt) {
-        const time = new Date(t.createdAt).getTime();
-        if (!isNaN(time) && time > 0) return time;
-      }
-      if (t.timestamp) {
-        const time = new Date(t.timestamp).getTime();
-        if (!isNaN(time) && time > 0) return time;
-      }
-      return 0;
-    };
 
     const merged = Array.from(map.values()).sort((a, b) => {
       return getTxCreationTime(b) - getTxCreationTime(a);
@@ -4334,6 +4742,10 @@ app.get("/api/lookup-user", async (req, res) => {
       return res.json({ success: false, error: quotaHit ? "Firestore quota exceeded" : "User not found", quotaExceeded: quotaHit });
     }
 
+    if (userUid && !isGenericUid(userUid) && userData.balance !== undefined && !userData.balanceUnavailable) {
+      mirrorUsersArrayToLocal([{ ...userData, id: userUid, uid: userUid }]);
+    }
+
     const balKnown = userData.balance !== undefined && userData.balance !== null && !userData.balanceUnavailable;
     const numBal = balKnown ? (parseFloat(String(userData.balance).replace(/,/g, "")) || 0) : null;
     const numDep = parseFloat(String(userData.totalDeposited || "0").replace(/,/g, "")) || 0;
@@ -4649,7 +5061,7 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           defaultDb.collection("users").doc(candidateUid).set(userUpdatePayload, { merge: true }).catch(() => {});
         }
 
-        updateLocalUserBalance(candidateUid, fsNewBal, amount);
+        updateLocalUserBalance(candidateUid, fsNewBal, amount, false, `ডিপোজিট অনুমোদন +৳${amount} (${finalOrderNo})`);
         if (candidateUsername && candidateUsername !== candidateUid && !isGenericUid(candidateUsername)) {
           updateLocalUserBalance(candidateUsername, fsNewBal, amount);
         }
@@ -4672,10 +5084,10 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
         };
         enqueueFirestoreSync("users", candidateUid, statsOnlyPayload);
 
-        if (baseBal > 0) {
+        if (baseBal > 0 || curLocalBal >= 0) {
           const estNewBal = (baseBal + amount).toFixed(2);
           updatedBalance = estNewBal;
-          updateLocalUserBalance(candidateUid, estNewBal, amount);
+          updateLocalUserBalance(candidateUid, estNewBal, amount, false, `ডিপোজিট অনুমোদন (লোকাল ব্যাকআপ) +৳${amount} (${finalOrderNo})`);
           if (candidateUsername && candidateUsername !== candidateUid && !isGenericUid(candidateUsername)) {
             updateLocalUserBalance(candidateUsername, estNewBal, amount);
           }
@@ -5734,7 +6146,7 @@ app.post("/api/admin/reject-deposit", async (req, res) => {
     if (uid && wasCredited && creditedAmount > 0) {
       const curLocalBal = getLocalUserBalanceExact(uid);
       if (curLocalBal !== null) {
-        updateLocalUserBalance(uid, Math.max(0, curLocalBal - creditedAmount).toFixed(2), 0, true);
+        updateLocalUserBalance(uid, Math.max(0, curLocalBal - creditedAmount).toFixed(2), 0, true, `ডিপোজিট বাতিল -৳${creditedAmount} (${cleanOrderNo})`);
       }
       recalculateUserDepositStats(uid);
     }
@@ -5876,7 +6288,7 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
     if (uid && refundAmount > 0) {
       const curLocalBal = getLocalUserBalanceExact(uid);
       if (curLocalBal !== null) {
-        updateLocalUserBalance(uid, (curLocalBal + refundAmount).toFixed(2), 0, true);
+        updateLocalUserBalance(uid, (curLocalBal + refundAmount).toFixed(2), 0, true, `উইথড্র বাতিল রিফান্ড +৳${refundAmount} (${cleanId})`);
       }
     }
 
@@ -7406,7 +7818,7 @@ app.get("/api/user-balance", async (req, res) => {
   let bal = getLocalUserBalanceExact(uid) ?? (uname ? getLocalUserBalanceExact(uname) : null);
   const store = getLocalUsersStore();
   let rec = store[uid] || (uname ? store[uname] : null) || null;
-  if (bal === null && !rec && !isGenericUid(uid)) {
+  if (bal === null && !rec && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
     try {
       const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
       if (fsDoc) {
@@ -7414,6 +7826,7 @@ app.get("/api/user-balance", async (req, res) => {
         if (fsBal !== null) {
           bal = fsBal;
           rec = fsDoc;
+          mirrorUsersArrayToLocal([{ ...fsDoc, id: uid, uid }]);
         }
       }
     } catch {}
@@ -7856,7 +8269,7 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
       const changed = Math.abs(newBal - user.balance) >= 0.01;
       if (changed || isClose) {
         const nowIso = new Date().toISOString();
-        updateLocalUserBalance(user.uid, newBal, 0, true);
+        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ব্যালেন্স সিঙ্ক (${providerCode || "game"})`);
         saveLocalUserStore(user.uid, {
           ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
           balance: newBal.toFixed(2),
@@ -7864,9 +8277,8 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
           lastNexusTxAt: Date.now()
         });
 
-        if (user.uid && !isGenericUid(user.uid) && Date.now() >= firestoreQuotaExceededUntil) {
-          const patchBody = { balance: newBal.toFixed(2), lastGameActivity: nowIso };
-          firestoreRestPatch("users", user.uid, patchBody, DEFAULT_FS_DB_ID).catch(() => {});
+        if (user.uid && !isGenericUid(user.uid)) {
+          safeFirestoreSet("users", user.uid, { balance: newBal.toFixed(2), lastGameActivity: nowIso }).catch(() => {});
         }
       }
 
@@ -8183,7 +8595,7 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
       // Guard: if user record was unreadable (e.g., Firestore quota exceeded & no local cache), never force-write 0.00!
       const canPersistAuthoritative = Boolean(user.found || user.balance > 0 || winAmt > 0);
       if (canPersistAuthoritative) {
-        updateLocalUserBalance(user.uid, newBal, 0, true);
+        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ট্রানজ্যাকশন (${providerCode}:${gameCode} বেট:${betAmt} উইন:${winAmt})`);
         saveLocalUserStore(user.uid, {
           ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
           balance: newBal.toFixed(2),
@@ -8463,6 +8875,12 @@ async function startServer() {
         console.warn("[Reconciler Safe Catch]:", err);
       }
     }, 3000);
+    setTimeout(() => {
+      mirrorFirestoreUsersToLocal(500).catch(() => {});
+    }, 4500);
+    setTimeout(() => {
+      flushFirestoreSyncQueue().catch(() => {});
+    }, 6000);
   });
 
 
