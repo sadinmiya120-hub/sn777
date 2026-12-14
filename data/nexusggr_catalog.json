@@ -44400,9 +44400,9 @@
       "provider_code": "INOUT",
       "provider_name": "INOUT",
       "type": "MN",
-      "banner": "https://cdn-io.wo3yulsti.com/banners/600x800/chicken-road-bonus.webp",
-      "portrait": "https://cdn-io.wo3yulsti.com/banners/600x800/chicken-road-bonus.webp",
-      "landscape": "https://cdn-io.wo3yulsti.com/banners/800x600/chicken-road-bonus.webp"
+      "banner": "/assets/banners/chicken_road_bonus.jpg",
+      "portrait": "/assets/banners/chicken_road_bonus.jpg",
+      "landscape": "/assets/banners/chicken_road_bonus.jpg"
     },
     {
       "id": 10,

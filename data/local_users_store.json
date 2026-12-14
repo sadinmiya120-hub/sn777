@@ -212,8 +212,8 @@
   "GrZ6724Y4fgsM7iEi1bgECyykGb2": {
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
-    "balance": "108283.50",
-    "updatedAt": "2026-12-13T16:05:34.232Z",
+    "balance": "108353.50",
+    "updatedAt": "2026-12-14T09:17:46.564Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -223,13 +223,16 @@
     "rewardTier": 0,
     "referralEarnings": 27850,
     "totalReferrals": 293,
-    "lastNexusTxAt": 1796664777513
+    "lastNexusTxAt": 1796664777513,
+    "phone": "+880 192651624",
+    "deviceId": "sn_8ugsocdkk_1797239537796",
+    "deviceInfo": "Android Device"
   },
   "grz6724y4fgsm7iei1bgecyykgb2": {
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
-    "balance": "108283.50",
-    "updatedAt": "2026-12-13T16:05:34.232Z",
+    "balance": "108353.50",
+    "updatedAt": "2026-12-14T09:17:46.564Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -239,13 +242,16 @@
     "rewardTier": 0,
     "referralEarnings": 27850,
     "totalReferrals": 293,
-    "lastNexusTxAt": 1796664777513
+    "lastNexusTxAt": 1796664777513,
+    "phone": "+880 192651624",
+    "deviceId": "sn_8ugsocdkk_1797239537796",
+    "deviceInfo": "Android Device"
   },
   "Suya120": {
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
-    "balance": "108283.50",
-    "updatedAt": "2026-12-13T16:05:34.231Z",
+    "balance": "108353.50",
+    "updatedAt": "2026-12-14T09:17:46.505Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -255,13 +261,16 @@
     "rewardTier": 0,
     "referralEarnings": 27850,
     "totalReferrals": 293,
-    "lastNexusTxAt": 1796664777513
+    "lastNexusTxAt": 1796664777513,
+    "phone": "+880 192651624",
+    "deviceId": "sn_8ugsocdkk_1797239537796",
+    "deviceInfo": "Android Device"
   },
   "suya120": {
     "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
     "username": "Suya120",
-    "balance": "108283.50",
-    "updatedAt": "2026-12-13T16:05:34.232Z",
+    "balance": "108353.50",
+    "updatedAt": "2026-12-14T09:17:46.564Z",
     "totalDeposited": 700,
     "approvedDepositsCount": 4,
     "userBalance": "6188.00",
@@ -271,7 +280,10 @@
     "rewardTier": 0,
     "referralEarnings": 27850,
     "totalReferrals": 293,
-    "lastNexusTxAt": 1796664777513
+    "lastNexusTxAt": 1796664777513,
+    "phone": "+880 192651624",
+    "deviceId": "sn_8ugsocdkk_1797239537796",
+    "deviceInfo": "Android Device"
   },
   "CxnBwacerMhELVaOS53jGeOz2Mm2": {
     "uid": "CxnBwacerMhELVaOS53jGeOz2Mm2",
@@ -61844,26 +61856,26 @@
     "deviceId": "sn_4gl0ek2li_1796997982125",
     "isOnline": true,
     "deviceInfo": "Android Device",
+    "inviteCode": "sn_3CTWJ5S",
+    "lastIp": "103.181.163.129",
+    "balance": "56909.45",
     "dailyStreak": {
       "days": [
         true,
-        false,
+        true,
         false,
         false,
         false,
         false,
         false
       ],
-      "lastClaim": "2026-12-11"
+      "lastClaim": "2026-12-14"
     },
-    "updatedAt": "2026-12-13T16:05:37.628Z",
-    "inviteCode": "sn_3CTWJ5S",
-    "balance": "21889.45",
-    "lastIp": "103.181.163.132",
-    "lastActiveTime": 1797174573806,
+    "updatedAt": "2026-12-14T09:13:49.431Z",
+    "lastActiveTime": 1797233731881,
     "lastActive": {
-      "_seconds": 1797174575,
-      "_nanoseconds": 339000000
+      "_seconds": 1797233733,
+      "_nanoseconds": 940000000
     }
   },
   "naeem1": {
@@ -61896,26 +61908,26 @@
     "deviceId": "sn_4gl0ek2li_1796997982125",
     "isOnline": true,
     "deviceInfo": "Android Device",
+    "inviteCode": "sn_3CTWJ5S",
+    "lastIp": "103.181.163.129",
+    "balance": "56909.45",
     "dailyStreak": {
       "days": [
         true,
-        false,
+        true,
         false,
         false,
         false,
         false,
         false
       ],
-      "lastClaim": "2026-12-11"
+      "lastClaim": "2026-12-14"
     },
-    "updatedAt": "2026-12-13T16:05:37.628Z",
-    "inviteCode": "sn_3CTWJ5S",
-    "balance": "21889.45",
-    "lastIp": "103.181.163.132",
-    "lastActiveTime": 1797174573806,
+    "updatedAt": "2026-12-14T09:13:49.431Z",
+    "lastActiveTime": 1797233731881,
     "lastActive": {
-      "_seconds": 1797174575,
-      "_nanoseconds": 339000000
+      "_seconds": 1797233733,
+      "_nanoseconds": 940000000
     }
   },
   "jQYPrIdusRgNxUTXQERBtO2Myk13": {
@@ -65658,5 +65670,79 @@
     "balance": "10340.10",
     "name": "hassan88",
     "updatedAt": "2026-12-13T16:05:37.629Z"
+  },
+  "dxinCKkdtTW0QuQ2tE76R3eAYBt2": {
+    "id": "dxinCKkdtTW0QuQ2tE76R3eAYBt2",
+    "uid": "dxinCKkdtTW0QuQ2tE76R3eAYBt2",
+    "isOnline": true,
+    "deviceId": "sn_hvivesuld_1797178871943",
+    "deviceInfo": "Android Device",
+    "lastIp": "103.137.158.159",
+    "approvedDepositsCount": 0,
+    "totalDeposited": 0,
+    "withdrawEnabled": false,
+    "birthday": "১৯৯৮/০১/০১",
+    "role": "user",
+    "lastActive": "2026-12-13T16:21:17.677Z",
+    "isBlocked": false,
+    "points": 0,
+    "password": "Sheik0",
+    "balance": "777.00",
+    "personalWinRate": 50,
+    "totalReferrals": 0,
+    "adminApproved": false,
+    "referralCode": "91A0CF",
+    "referralEarnings": 0,
+    "registrationDate": "2026-12-13T16:21:17.677Z",
+    "rank": "Bronze",
+    "affiliateParent": "",
+    "email": "sheik@sn777.com",
+    "testCoin": 0,
+    "lastActiveTime": 1797178877677,
+    "parentId": "",
+    "phone": "01885252805",
+    "inviteCode": "sn_I2HLN7W",
+    "name": "Sheik",
+    "rewardTier": 0,
+    "status": "active",
+    "username": "Sheik",
+    "updatedAt": "2026-12-14T09:13:49.431Z"
+  },
+  "sheik": {
+    "id": "dxinCKkdtTW0QuQ2tE76R3eAYBt2",
+    "uid": "dxinCKkdtTW0QuQ2tE76R3eAYBt2",
+    "isOnline": true,
+    "deviceId": "sn_hvivesuld_1797178871943",
+    "deviceInfo": "Android Device",
+    "lastIp": "103.137.158.159",
+    "approvedDepositsCount": 0,
+    "totalDeposited": 0,
+    "withdrawEnabled": false,
+    "birthday": "১৯৯৮/০১/০১",
+    "role": "user",
+    "lastActive": "2026-12-13T16:21:17.677Z",
+    "isBlocked": false,
+    "points": 0,
+    "password": "Sheik0",
+    "balance": "777.00",
+    "personalWinRate": 50,
+    "totalReferrals": 0,
+    "adminApproved": false,
+    "referralCode": "91A0CF",
+    "referralEarnings": 0,
+    "registrationDate": "2026-12-13T16:21:17.677Z",
+    "rank": "Bronze",
+    "affiliateParent": "",
+    "email": "sheik@sn777.com",
+    "testCoin": 0,
+    "lastActiveTime": 1797178877677,
+    "parentId": "",
+    "phone": "01885252805",
+    "inviteCode": "sn_I2HLN7W",
+    "name": "Sheik",
+    "rewardTier": 0,
+    "status": "active",
+    "username": "Sheik",
+    "updatedAt": "2026-12-14T09:13:49.431Z"
   }
 }

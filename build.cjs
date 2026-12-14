@@ -656,13 +656,38 @@ if (fs.existsSync("server.ts")) {
 
 if (fs.existsSync("cf_worker_entry.js")) {
   try {
+    const buildEnv = {};
+    if (fs.existsSync(".env")) {
+      const envRaw = fs.readFileSync(".env", "utf8");
+      for (const line of envRaw.split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith("#")) continue;
+        const idx = t.indexOf("=");
+        if (idx === -1) continue;
+        const k = t.slice(0, idx).trim();
+        let v = t.slice(idx + 1).trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1);
+        }
+        if (k) buildEnv[k] = v;
+      }
+    }
+    const nexusApiUrl = (buildEnv.NEXUSGGR_API_URL || process.env.NEXUSGGR_API_URL || "https://api.nexusggr.dev").trim();
+    const nexusAgentCode = (buildEnv.NEXUSGGR_AGENT_CODE || process.env.NEXUSGGR_AGENT_CODE || "test_demo").trim();
+    const nexusAgentToken = (buildEnv.NEXUSGGR_AGENT_TOKEN || process.env.NEXUSGGR_AGENT_TOKEN || "").trim();
+
     esbuild.buildSync({
       entryPoints: ["cf_worker_entry.js"],
       bundle: true,
       platform: "browser",
       target: "es2022",
       format: "esm",
-      outfile: "dist/_worker.js"
+      outfile: "dist/_worker.js",
+      define: {
+        __CF_NEXUS_API_URL__: JSON.stringify(nexusApiUrl),
+        __CF_NEXUS_AGENT_CODE__: JSON.stringify(nexusAgentCode),
+        __CF_NEXUS_AGENT_TOKEN__: JSON.stringify(nexusAgentToken)
+      }
     });
     console.log("[Build] Cloudflare Pages worker generated at dist/_worker.js");
   } catch (err) {

@@ -96,9 +96,12 @@ export async function onRequestPost(context) {
     const cleanUser = preferredUser.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
     const userCode = cleanUser ? `sn_${cleanUser}`.slice(0, 48) : "demo_player_sn777";
 
-    const agentCode = (env && env.NEXUSGGR_AGENT_CODE) || "test_demo";
-    const agentToken = (env && env.NEXUSGGR_AGENT_TOKEN) || "8ddffe7b33f270be5248f3ef3d8d25dd";
-    const apiUrl = (env && env.NEXUSGGR_API_URL) || "https://api.nexusggr.dev";
+    const agentCode = ((env && env.NEXUSGGR_AGENT_CODE) || (typeof __CF_NEXUS_AGENT_CODE__ !== "undefined" ? __CF_NEXUS_AGENT_CODE__ : "") || "test_demo").trim();
+    const agentToken = ((env && env.NEXUSGGR_AGENT_TOKEN) || (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "")).trim();
+    const apiUrl = ((env && env.NEXUSGGR_API_URL) || (typeof __CF_NEXUS_API_URL__ !== "undefined" ? __CF_NEXUS_API_URL__ : "") || "https://api.nexusggr.dev").trim();
+    if (!agentCode || !agentToken) {
+      return jsonRes({ success: false, error: "NexusGGR server credentials are not configured." }, 500);
+    }
 
     const rawBalStr = String(body.balance ?? body.client_balance ?? "").replace(/,/g, "").trim();
     const parsedBal = rawBalStr !== "" ? Number(rawBalStr) : NaN;

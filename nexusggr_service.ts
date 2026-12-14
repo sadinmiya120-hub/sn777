@@ -266,6 +266,10 @@ export async function syncNexusCatalog(): Promise<NexusCatalog> {
             banner = "/assets/banners/sweet_bonanza_pop_thumb.jpg";
             portrait = "/assets/banners/sweet_bonanza_pop_thumb.jpg";
             landscape = "/assets/banners/sweet_bonanza_pop_pp.png";
+          } else if (upperProv === "INOUT" && (gCode === "chicken-road-bonus" || gName.toLowerCase() === "chicken road bonus")) {
+            banner = "/assets/banners/chicken_road_bonus.jpg";
+            portrait = "/assets/banners/chicken_road_bonus.jpg";
+            landscape = "/assets/banners/chicken_road_bonus.jpg";
           } else if (upperProv === "SPRIBE" && gCode === "pilot-chicken") {
             banner = "/assets/banners/pilot_chicken.png";
             portrait = "/assets/banners/pilot_chicken.png";
