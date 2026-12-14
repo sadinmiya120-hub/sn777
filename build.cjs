@@ -34,9 +34,7 @@ if (fs.existsSync("_redirects")) {
   fs.copyFileSync("_redirects", "dist/_redirects");
 }
 
-if (fs.existsSync("functions")) {
-  copyDir("functions", "dist/functions");
-}
+// Cloudflare Pages uses dist/_worker.js directly; do not expose functions/ in static assets
 
 // Ensure catalog is synced to dist/data and public/data
 try {

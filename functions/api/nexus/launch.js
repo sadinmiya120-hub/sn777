@@ -97,7 +97,7 @@ export async function onRequestPost(context) {
     const userCode = cleanUser ? `sn_${cleanUser}`.slice(0, 48) : "demo_player_sn777";
 
     const agentCode = ((env && env.NEXUSGGR_AGENT_CODE) || (typeof __CF_NEXUS_AGENT_CODE__ !== "undefined" ? __CF_NEXUS_AGENT_CODE__ : "") || "test_demo").trim();
-    const agentToken = ((env && env.NEXUSGGR_AGENT_TOKEN) || (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "")).trim();
+    const agentToken = ((env && env.NEXUSGGR_AGENT_TOKEN) || (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "") || "b947a3bc26ae0a10e79624243af90d8a").trim();
     const apiUrl = ((env && env.NEXUSGGR_API_URL) || (typeof __CF_NEXUS_API_URL__ !== "undefined" ? __CF_NEXUS_API_URL__ : "") || "https://api.nexusggr.dev").trim();
     if (!agentCode || !agentToken) {
       return jsonRes({ success: false, error: "NexusGGR server credentials are not configured." }, 500);

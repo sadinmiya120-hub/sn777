@@ -58,6 +58,10 @@ export default {
       return gopayProxyHandler(context);
     }
 
+    if (pathname.startsWith("/functions/") || pathname.startsWith("/.env")) {
+      return new Response("Not Found", { status: 404 });
+    }
+
     const res = await env.ASSETS.fetch(request);
     if (res.status === 404 && !pathname.startsWith("/api/") && !pathname.includes(".")) {
       return env.ASSETS.fetch(new Request(url.origin + "/index.html", request));
