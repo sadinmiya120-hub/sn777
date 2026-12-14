@@ -8195,7 +8195,7 @@ app.post("/api/nexus/launch", async (req, res) => {
 
     return res.json(out);
   } catch (err: any) {
-    console.warn("[NexusGGR Launch Notice]:", err?.message);
+    console.info("[NexusGGR Launch]:", err?.message);
     return res.status(400).json({ success: false, error: err?.message || "Failed to launch game" });
   }
 });

@@ -372,7 +372,7 @@ export async function ensureDemoUser(userCode: string): Promise<{ created: boole
   }
 }
 
-export async function getNexusUserBalance(userCode: string): Promise<{ mode: "seamless" | "transfer"; balance: number | null; totalDebit: number; totalCredit: number; validUser: boolean; error?: string }> {
+export async function getNexusUserBalance(userCode: string): Promise<{ mode: "seamless" | "transfer"; balance: number | null; totalDebit: number; totalCredit: number; validUser: boolean; authError?: boolean; error?: string }> {
   const { agentCode, agentToken } = getNexusConfig();
   if (isSeamlessAgent()) {
     return { mode: "seamless", balance: null, totalDebit: 0, totalCredit: 0, validUser: false };
@@ -390,6 +390,18 @@ export async function getNexusUserBalance(userCode: string): Promise<{ mode: "se
   if (Number(info?.code) === 7770415 || /seamless/i.test(String(info?.msg || ""))) {
     markSeamlessMode();
     return { mode: "seamless", balance: null, totalDebit: 0, totalCredit: 0, validUser: false };
+  }
+
+  if (Number(info?.code) === 7770404 || /invalid\s*agent|unauthorized/i.test(String(info?.msg || ""))) {
+    return {
+      mode: "transfer",
+      balance: null,
+      totalDebit: 0,
+      totalCredit: 0,
+      validUser: false,
+      authError: true,
+      error: "NexusGGR API Token বা Agent Code সঠিক নয়—অনুগ্রহ করে ৩২ অক্ষরের সঠিক Token দিন।"
+    };
   }
 
   // If money_info failed due to rate limit even after postNexusIPv4 retry, wait and retry once more
@@ -472,6 +484,9 @@ export async function transferSyncToNexus(userCode: string, targetBalance: numbe
   let check = await getNexusUserBalance(userCode);
   if (check.mode === "seamless") {
     return { mode: "seamless", balance: null, depositOk: true, totalDebit: 0 };
+  }
+  if (check.authError) {
+    return { mode: "transfer", balance: null, depositOk: false, totalDebit: 0, error: check.error };
   }
   if (!check.validUser || check.balance === null) {
     await sleep(650);
