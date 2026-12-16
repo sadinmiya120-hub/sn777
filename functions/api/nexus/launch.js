@@ -101,12 +101,49 @@ export async function onRequestPost(context) {
     const targetBdt = Number.isFinite(parsedBal) && parsedBal >= 0 ? Number(parsedBal.toFixed(2)) : null;
     const bdtPerUsd = resolveBdtPerUsd(env);
 
+    let effectiveBdt = targetBdt;
+    let effectiveUsd = targetBdt !== null ? (Math.round((targetBdt / bdtPerUsd) * 100) / 100) : null;
+
     if (targetBdt !== null) {
-      const usdBal = Math.round((targetBdt / bdtPerUsd) * 100) / 100;
-      setIsolatePlayerBalance(userCode, usdBal, targetBdt);
+      let shouldOverwrite = true;
       if (env && env.NEXUS_KV) {
-        await env.NEXUS_KV.put(`bb_usd:${userCode}`, usdBal.toFixed(2)).catch(() => {});
-        await env.NEXUS_KV.put(`bal:${userCode}`, targetBdt.toFixed(2)).catch(() => {});
+        const [kvUsd, kvBdt, kvTs, kvClientBal] = await Promise.all([
+          env.NEXUS_KV.get(`bb_usd:${userCode}`).catch(() => null),
+          env.NEXUS_KV.get(`bal:${userCode}`).catch(() => null),
+          env.NEXUS_KV.get(`bb_tx_ts:${userCode}`).catch(() => null),
+          env.NEXUS_KV.get(`bb_client_bal:${userCode}`).catch(() => null)
+        ]);
+        const existingBdt = kvBdt !== null && Number.isFinite(Number(kvBdt)) ? Number(kvBdt) : null;
+        const existingUsd = kvUsd !== null && Number.isFinite(Number(kvUsd)) ? Number(kvUsd) : null;
+        const txTs = kvTs !== null && Number.isFinite(Number(kvTs)) ? Number(kvTs) : 0;
+        const prevClientBal = kvClientBal !== null && Number.isFinite(Number(kvClientBal)) ? Number(kvClientBal) : null;
+        const hasRecentTx = txTs > 0 && (Date.now() - txTs < 300000);
+        const clientMatchesPreviousSeed = prevClientBal !== null && Math.abs(targetBdt - prevClientBal) < 0.01;
+
+        if (hasRecentTx && (existingBdt !== null || existingUsd !== null) && (clientMatchesPreviousSeed || (existingBdt !== null && Math.abs(targetBdt - existingBdt) < 0.01))) {
+          shouldOverwrite = false;
+          effectiveBdt = existingBdt !== null
+            ? existingBdt
+            : Math.max(0, Math.round((existingUsd * bdtPerUsd) * 100) / 100);
+          effectiveUsd = existingUsd !== null
+            ? existingUsd
+            : (Math.round((effectiveBdt / bdtPerUsd) * 100) / 100);
+        }
+      }
+
+      if (shouldOverwrite) {
+        effectiveUsd = Math.round((targetBdt / bdtPerUsd) * 100) / 100;
+        effectiveBdt = targetBdt;
+        setIsolatePlayerBalance(userCode, effectiveUsd, effectiveBdt);
+        if (env && env.NEXUS_KV) {
+          await Promise.all([
+            env.NEXUS_KV.put(`bb_usd:${userCode}`, effectiveUsd.toFixed(2)),
+            env.NEXUS_KV.put(`bal:${userCode}`, effectiveBdt.toFixed(2)),
+            env.NEXUS_KV.put(`bb_client_bal:${userCode}`, targetBdt.toFixed(2))
+          ]).catch(() => {});
+        }
+      } else {
+        setIsolatePlayerBalance(userCode, effectiveUsd, effectiveBdt);
       }
     }
 
@@ -189,7 +226,7 @@ export async function onRequestPost(context) {
       return jsonRes({ success: false, error: "BigBang launch response did not contain a game_url." }, 400);
     }
 
-    const usdEquivalent = targetBdt !== null ? (Math.round((targetBdt / bdtPerUsd) * 100) / 100).toFixed(2) : undefined;
+    const usdEquivalent = effectiveUsd !== null ? effectiveUsd.toFixed(2) : undefined;
 
     return jsonRes({
       success: true,
@@ -201,7 +238,7 @@ export async function onRequestPost(context) {
       sandbox: true,
       user_code: userCode,
       walletMode: "seamless",
-      balance: targetBdt !== null ? targetBdt : undefined,
+      balance: effectiveBdt !== null ? effectiveBdt : undefined,
       usdBalance: usdEquivalent,
       currency: "USD",
       bdtPerUsd,

@@ -3195,10 +3195,25 @@ app.post("/api/sync-balance", async (req, res) => {
       return res.status(400).json({ success: false, error: "Invalid balance" });
     }
 
+    const storeNow = getLocalUsersStore();
+    const prevRec = storeNow[cleanUid] || storeNow[cleanUid.toLowerCase()] || (username ? storeNow[String(username).toLowerCase()] : null);
+    const prevNexusTs = Number(prevRec?.lastNexusTxAt || 0);
+    const hasRecentServerGameTx = Boolean(prevNexusTs && (Date.now() - prevNexusTs < 60000));
     const prevLocalBal = getLocalUserBalanceExact(cleanUid);
+
+    // Never let stale client "game" / "firestore" / "profile" echoes overwrite a recent BigBang/Nexus server transaction
+    if ((source === "game" || source === "firestore" || source === "profile") && hasRecentServerGameTx && prevLocalBal !== null) {
+      return res.json({
+        success: true,
+        uid: cleanUid,
+        preserved: true,
+        balance: prevLocalBal.toFixed(2)
+      });
+    }
+
     // Guard: profile syncs must never zero out an existing positive local balance
     const isUnsafeZeroProfileDrop = (numBal === 0 && prevLocalBal !== null && prevLocalBal > 0 && (!source || source === "profile"));
-    const forceSet = !isUnsafeZeroProfileDrop && (source === "game" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
+    const forceSet = !isUnsafeZeroProfileDrop && (source === "game" || source === "firestore" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
     const safeTargetBal = isUnsafeZeroProfileDrop ? prevLocalBal! : numBal;
     const auditNote = source && source !== "profile" ? `ব্যালেন্স আপডেট (${source})` : undefined;
     const updated = updateLocalUserBalance(cleanUid, safeTargetBal, 0, forceSet, auditNote);
@@ -3217,7 +3232,7 @@ app.post("/api/sync-balance", async (req, res) => {
         ...(phone ? { phone: String(phone).trim() } : {}),
         ...extraFields,
         balance: updated?.balance || safeTargetBal.toFixed(2),
-        ...(forceSet ? { _forceBalance: true, lastNexusTxAt: Date.now() } : {})
+        ...(forceSet ? { _forceBalance: true, ...(source !== "game" && source !== "firestore" ? { lastNexusTxAt: Date.now() } : {}) } : {})
       });
     }
 
@@ -7822,12 +7837,16 @@ app.all(["/api/gopay/balance", "/balance_query.php"], async (req, res) => {
 
 // Endpoint to quickly check user balance & server-credited referral rewards
 app.get("/api/user-balance", async (req, res) => {
-  const uid = String(req.query.uid || req.query.username || "").trim();
+  const rawUserCode = String(req.query.user_code || "").trim();
+  const strippedCode = rawUserCode.startsWith("sn_") ? rawUserCode.slice(3) : rawUserCode;
+  const uid = String(req.query.uid || req.query.username || strippedCode || "").trim();
   const uname = String(req.query.username || "").trim().toLowerCase();
   if (!uid) return res.json({ success: true, balance: null, known: false });
-  let bal = getLocalUserBalanceExact(uid) ?? (uname ? getLocalUserBalanceExact(uname) : null);
+  let bal = getLocalUserBalanceExact(uid)
+    ?? (uname ? getLocalUserBalanceExact(uname) : null)
+    ?? (strippedCode ? getLocalUserBalanceExact(strippedCode) : null);
   const store = getLocalUsersStore();
-  let rec = store[uid] || (uname ? store[uname] : null) || null;
+  let rec = store[uid] || (uname ? store[uname] : null) || (strippedCode ? store[strippedCode] : null) || null;
   if (bal === null && !rec && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
     try {
       const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
@@ -8941,7 +8960,8 @@ async function handleBigBangBalanceChange(req: any, res: any) {
     }
 
     // Strictly enforce Sandbox Mode — do not process real-money live callbacks
-    if (p.sandbox !== true) {
+    const isSandboxFlag = p.sandbox === true || p.sandbox === "true" || p.sandbox === 1;
+    if (!isSandboxFlag) {
       recordNexusCallbackLog({
         path: req.path,
         provider: "bigbang",
@@ -9017,9 +9037,10 @@ async function handleBigBangBalanceChange(req: any, res: any) {
         };
       }
 
+      const nextBdt = Math.max(0, Math.round((nextUsd * bdtPerUsd) * 100) / 100);
       const updatedWallet: BigBangSandboxWalletRecord = {
         usdBalance: nextUsd,
-        lastSeededBdt: wallet ? wallet.lastSeededBdt : Number(user.balance.toFixed(2)),
+        lastSeededBdt: Number(nextBdt.toFixed(2)),
         updatedAt: new Date().toISOString()
       };
       bigbangSandboxWallets.set(walletKey, updatedWallet);
@@ -9027,6 +9048,31 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
       bigbangAppliedTxns.set(transactionId, nextUsd);
       saveBigBangAppliedTxns();
+
+      // Sync updated BDT balance back into the website local user store, live trackers, and Firestore
+      const cleanFallbackUid = lookupName.startsWith("sn_") ? lookupName.slice(3) : lookupName;
+      const targetUid = user.uid || cleanFallbackUid;
+      const nowIso = new Date().toISOString();
+      if (targetUid) {
+        const reasonLabel = deltaUsd < 0 ? "গেম বেট" : (deltaUsd > 0 ? "গেম উইন" : "গেম রাউন্ড");
+        updateLocalUserBalance(targetUid, nextBdt, 0, true, `${reasonLabel} (${game || gameCategory || "BigBang"})`);
+        saveLocalUserStore(targetUid, {
+          ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
+          balance: nextBdt.toFixed(2),
+          _forceBalance: true,
+          lastNexusTxAt: Date.now()
+        });
+        if (onlineUsersTracker.has(targetUid)) {
+          const tracker = onlineUsersTracker.get(targetUid);
+          if (tracker) tracker.balance = nextBdt.toFixed(2);
+        }
+        if (user.uid && !isGenericUid(user.uid)) {
+          safeFirestoreSet("users", user.uid, {
+            balance: nextBdt.toFixed(2),
+            lastGameActivity: nowIso
+          }).catch(() => {});
+        }
+      }
 
       recordNexusCallbackLog({
         path: req.path,
@@ -9040,7 +9086,8 @@ async function handleBigBangBalanceChange(req: any, res: any) {
         gameCategory,
         transactionId,
         deltaUsd,
-        usdBalance: nextUsd
+        usdBalance: nextUsd,
+        bdtBalance: nextBdt
       });
 
       return {
