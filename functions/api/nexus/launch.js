@@ -17,7 +17,15 @@ function jsonRes(body, status = 200) {
 
 function resolveBigBangKey(env) {
   return String(
-    (env && (env.BIGBANG_API_KEY || env.NEXUSGGR_AGENT_TOKEN || env.NEXUSGGR_SECRET_KEY)) ||
+    (env && (
+      env.BIGBANG_API_KEY ||
+      env.BIGBANG_SANDBOX_KEY ||
+      env.BIGBANG_KEY ||
+      env.BIGBANG_SECRET_KEY ||
+      env.BIGBANG_TOKEN ||
+      env.NEXUSGGR_AGENT_TOKEN ||
+      env.NEXUSGGR_SECRET_KEY
+    )) ||
     (typeof __CF_BIGBANG_API_KEY__ !== "undefined" ? __CF_BIGBANG_API_KEY__ : "") ||
     (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "") ||
     ""

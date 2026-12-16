@@ -8843,8 +8843,9 @@ async function handleBigBangUserData(req: any, res: any) {
     }
 
     const bdtPerUsd = getBigBangBdtPerUsd();
-    const user = await resolveNexusUser(username);
-    const existingWallet = bigbangSandboxWallets.get(username);
+    const lookupName = username.startsWith("sbx_") ? username.slice(4) : username;
+    const user = await resolveNexusUser(lookupName);
+    const existingWallet = bigbangSandboxWallets.get(username) || bigbangSandboxWallets.get(lookupName);
 
     if (!user.found && !existingWallet) {
       recordNexusCallbackLog({
@@ -8861,7 +8862,7 @@ async function handleBigBangUserData(req: any, res: any) {
 
     const usdBal = existingWallet && !user.found
       ? existingWallet.usdBalance
-      : await syncBigBangSandboxWalletFromUser(username, user.balance, bdtPerUsd, user.found);
+      : await syncBigBangSandboxWalletFromUser(lookupName, user.balance, bdtPerUsd, user.found);
 
     recordNexusCallbackLog({
       path: req.path,
@@ -8875,10 +8876,13 @@ async function handleBigBangUserData(req: any, res: any) {
       currency: "USD"
     });
 
+    const fixedUsd = usdBal.toFixed(2);
     return res.status(200).json({
       username,
-      balance: usdBal.toFixed(2),
-      currency: "USD"
+      balance: fixedUsd,
+      currency: "USD",
+      Username: username,
+      Balance: Number(fixedUsd)
     });
   } catch (err: any) {
     console.error("[BigBang user_data Error]:", err?.message);
@@ -8976,8 +8980,10 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       }
 
       const bdtPerUsd = getBigBangBdtPerUsd();
-      const user = await resolveNexusUser(username);
-      let wallet = bigbangSandboxWallets.get(username);
+      const lookupName = username.startsWith("sbx_") ? username.slice(4) : username;
+      const user = await resolveNexusUser(lookupName);
+      let wallet = bigbangSandboxWallets.get(username) || bigbangSandboxWallets.get(lookupName);
+      const walletKey = bigbangSandboxWallets.has(username) ? username : lookupName;
 
       if (!user.found && !wallet) {
         return {
@@ -8988,7 +8994,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
       const currentUsd = wallet && !user.found
         ? wallet.usdBalance
-        : await syncBigBangSandboxWalletFromUser(username, user.balance, bdtPerUsd, user.found);
+        : await syncBigBangSandboxWalletFromUser(walletKey, user.balance, bdtPerUsd, user.found);
 
       const nextUsd = Math.round((currentUsd + deltaUsd) * 100) / 100;
       if (nextUsd < 0) {
@@ -9016,7 +9022,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
         lastSeededBdt: wallet ? wallet.lastSeededBdt : Number(user.balance.toFixed(2)),
         updatedAt: new Date().toISOString()
       };
-      bigbangSandboxWallets.set(username, updatedWallet);
+      bigbangSandboxWallets.set(walletKey, updatedWallet);
       saveBigBangSandboxWallets();
 
       bigbangAppliedTxns.set(transactionId, nextUsd);
@@ -9313,7 +9319,7 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
 }
 
 // Official BigBang RGS Seamless Wallet Endpoints (user_data & balance_change)
-app.get("/api/bigbang/user-data", handleBigBangUserData);
+app.get(["/api/bigbang/user-data", "/api/wallet/user"], handleBigBangUserData);
 app.post("/api/bigbang/balance-change", handleBigBangBalanceChange);
 
 // Unified Seamless Wallet Callback Routes

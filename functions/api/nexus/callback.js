@@ -33,7 +33,15 @@ function timingSafeStrEqual(a, b) {
 
 function resolveBigBangKey(env) {
   return String(
-    (env && (env.BIGBANG_API_KEY || env.NEXUSGGR_AGENT_TOKEN || env.NEXUSGGR_SECRET_KEY)) ||
+    (env && (
+      env.BIGBANG_API_KEY ||
+      env.BIGBANG_SANDBOX_KEY ||
+      env.BIGBANG_KEY ||
+      env.BIGBANG_SECRET_KEY ||
+      env.BIGBANG_TOKEN ||
+      env.NEXUSGGR_AGENT_TOKEN ||
+      env.NEXUSGGR_SECRET_KEY
+    )) ||
     (typeof __CF_BIGBANG_API_KEY__ !== "undefined" ? __CF_BIGBANG_API_KEY__ : "") ||
     (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "") ||
     ""
@@ -242,24 +250,30 @@ export async function onRequestBigBangUserData(context) {
   }
 
   const bdtPerUsd = resolveBdtPerUsd(env);
+  const altUsername = username.startsWith("sbx_") ? username.slice(4) : username;
+  const lookupCandidates = altUsername !== username ? [username, altUsername] : [username];
   let usdBal = null;
 
-  if (env && env.NEXUS_KV) {
-    const kvUsd = await env.NEXUS_KV.get(`bb_usd:${username}`).catch(() => null);
-    if (kvUsd !== null && Number.isFinite(Number(kvUsd))) {
-      usdBal = Number(kvUsd);
-    } else {
-      const kvBdt = await env.NEXUS_KV.get(`bal:${username}`).catch(() => null);
+  for (const keyName of lookupCandidates) {
+    if (env && env.NEXUS_KV) {
+      const kvUsd = await env.NEXUS_KV.get(`bb_usd:${keyName}`).catch(() => null);
+      if (kvUsd !== null && Number.isFinite(Number(kvUsd))) {
+        usdBal = Number(kvUsd);
+        break;
+      }
+      const kvBdt = await env.NEXUS_KV.get(`bal:${keyName}`).catch(() => null);
       if (kvBdt !== null && Number.isFinite(Number(kvBdt))) {
         usdBal = Math.round((Number(kvBdt) / bdtPerUsd) * 100) / 100;
+        break;
       }
     }
-  }
-  if (usdBal === null) {
-    if (isolateUsdWallets.has(username)) {
-      usdBal = isolateUsdWallets.get(username);
-    } else if (isolateBalances.has(username)) {
-      usdBal = Math.round((isolateBalances.get(username) / bdtPerUsd) * 100) / 100;
+    if (isolateUsdWallets.has(keyName)) {
+      usdBal = isolateUsdWallets.get(keyName);
+      break;
+    }
+    if (isolateBalances.has(keyName)) {
+      usdBal = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
+      break;
     }
   }
 
@@ -268,11 +282,15 @@ export async function onRequestBigBangUserData(context) {
     return jsonRes({ error: "unknown user" }, 404);
   }
 
+  const fixedUsd = Number(usdBal).toFixed(2);
+  const numUsd = Number(fixedUsd);
   recordLog({ provider: "bigbang", method: "user_data", username, usdBalance: usdBal });
   return jsonRes({
     username,
-    balance: Number(usdBal).toFixed(2),
-    currency: "USD"
+    balance: fixedUsd,
+    currency: "USD",
+    Username: username,
+    Balance: numUsd
   }, 200);
 }
 
@@ -348,23 +366,34 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
   }
 
   const bdtPerUsd = resolveBdtPerUsd(env);
+  const altUsername = username.startsWith("sbx_") ? username.slice(4) : username;
+  const lookupCandidates = altUsername !== username ? [username, altUsername] : [username];
+  let matchedKey = username;
   let currentUsd = null;
-  if (env && env.NEXUS_KV) {
-    const kvUsd = await env.NEXUS_KV.get(`bb_usd:${username}`).catch(() => null);
-    if (kvUsd !== null && Number.isFinite(Number(kvUsd))) {
-      currentUsd = Number(kvUsd);
-    } else {
-      const kvBdt = await env.NEXUS_KV.get(`bal:${username}`).catch(() => null);
+  for (const keyName of lookupCandidates) {
+    if (env && env.NEXUS_KV) {
+      const kvUsd = await env.NEXUS_KV.get(`bb_usd:${keyName}`).catch(() => null);
+      if (kvUsd !== null && Number.isFinite(Number(kvUsd))) {
+        currentUsd = Number(kvUsd);
+        matchedKey = keyName;
+        break;
+      }
+      const kvBdt = await env.NEXUS_KV.get(`bal:${keyName}`).catch(() => null);
       if (kvBdt !== null && Number.isFinite(Number(kvBdt))) {
         currentUsd = Math.round((Number(kvBdt) / bdtPerUsd) * 100) / 100;
+        matchedKey = keyName;
+        break;
       }
     }
-  }
-  if (currentUsd === null) {
-    if (isolateUsdWallets.has(username)) {
-      currentUsd = isolateUsdWallets.get(username);
-    } else if (isolateBalances.has(username)) {
-      currentUsd = Math.round((isolateBalances.get(username) / bdtPerUsd) * 100) / 100;
+    if (isolateUsdWallets.has(keyName)) {
+      currentUsd = isolateUsdWallets.get(keyName);
+      matchedKey = keyName;
+      break;
+    }
+    if (isolateBalances.has(keyName)) {
+      currentUsd = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
+      matchedKey = keyName;
+      break;
     }
   }
 
@@ -378,10 +407,10 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
     return jsonRes({ error: "insufficient balance", balance: Number(currentUsd).toFixed(2) }, 400);
   }
 
-  isolateUsdWallets.set(username, nextUsd);
+  isolateUsdWallets.set(matchedKey, nextUsd);
   isolateAppliedBigBangTxns.set(transactionId, nextUsd);
   if (env && env.NEXUS_KV) {
-    await env.NEXUS_KV.put(`bb_usd:${username}`, nextUsd.toFixed(2)).catch(() => {});
+    await env.NEXUS_KV.put(`bb_usd:${matchedKey}`, nextUsd.toFixed(2)).catch(() => {});
     await env.NEXUS_KV.put(`bb_txn:${transactionId}`, nextUsd.toFixed(2), { expirationTtl: 86400 }).catch(() => {});
   }
 

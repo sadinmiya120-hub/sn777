@@ -38,7 +38,7 @@ export default {
     const method = request.method.toUpperCase();
     const context = { request, env, ctx };
 
-    if (pathname === "/api/bigbang/user-data") {
+    if (pathname === "/api/bigbang/user-data" || pathname === "/api/wallet/user") {
       if (method === "OPTIONS") return callbackOptions();
       if (method === "GET") return bigbangUserData(context);
     }

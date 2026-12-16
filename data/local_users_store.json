@@ -379,7 +379,6 @@
     ],
     "status": "active",
     "totalReferrals": 293,
-    "referralEarnings": 27850,
     "lastGameActivity": "2026-12-13T04:25:05.336Z",
     "inviteCode": "sn_HS9UWMU",
     "deviceInfo": "Android Device",
@@ -395,15 +394,16 @@
         "createdAt": "2026-12-15T12:02:53.292Z"
       }
     ],
-    "balance": "108353.50",
-    "lastActiveTime": 1797389050936,
-    "deviceId": "sn_wkw8mje7u_1796451687950",
     "lastIp": "103.87.250.215",
+    "balance": "108593.50",
+    "referralEarnings": 28090,
+    "deviceId": "sn_krb821c8c_1797410442397",
+    "lastActiveTime": 1797414140469,
     "lastActive": {
-      "_seconds": 1797389056,
-      "_nanoseconds": 83000000
+      "_seconds": 1797414142,
+      "_nanoseconds": 125000000
     },
-    "updatedAt": "2026-12-16T08:09:40.243Z",
+    "updatedAt": "2026-12-16T09:47:39.419Z",
     "lastNexusTxAt": 1797360065864
   },
   "grz6724y4fgsm7iei1bgecyykgb2": {
@@ -614,7 +614,6 @@
     ],
     "status": "active",
     "totalReferrals": 293,
-    "referralEarnings": 27850,
     "lastGameActivity": "2026-12-13T04:25:05.336Z",
     "inviteCode": "sn_HS9UWMU",
     "deviceInfo": "Android Device",
@@ -630,15 +629,16 @@
         "createdAt": "2026-12-15T12:02:53.292Z"
       }
     ],
-    "balance": "108353.50",
-    "lastActiveTime": 1797389050936,
-    "deviceId": "sn_wkw8mje7u_1796451687950",
     "lastIp": "103.87.250.215",
+    "balance": "108593.50",
+    "referralEarnings": 28090,
+    "deviceId": "sn_krb821c8c_1797410442397",
+    "lastActiveTime": 1797414140469,
     "lastActive": {
-      "_seconds": 1797389056,
-      "_nanoseconds": 83000000
+      "_seconds": 1797414142,
+      "_nanoseconds": 125000000
     },
-    "updatedAt": "2026-12-16T08:09:40.243Z",
+    "updatedAt": "2026-12-16T09:47:39.419Z",
     "lastNexusTxAt": 1797360065864
   },
   "CxnBwacerMhELVaOS53jGeOz2Mm2": {
@@ -15658,8 +15658,6 @@
     "personalWinRate": 50,
     "role": "user",
     "registrationDate": "2026-12-10T13:36:20.131Z",
-    "deviceId": "sn_wkw8mje7u_1796451687950",
-    "lastIp": "103.116.118.200",
     "isOnline": true,
     "deviceInfo": "Android Device",
     "bankAccounts": [
@@ -15675,19 +15673,24 @@
       }
     ],
     "rewardTier": 3,
-    "mainBalance": "2860.40",
-    "totalDeposit": 550,
-    "deposit": 550,
-    "userBalance": "2860.40",
     "withdrawEnabled": true,
     "bonus": 0,
-    "approvedDepositsCount": 2,
-    "balance": "0.00",
-    "updatedAt": "2026-12-13T16:05:37.623Z",
-    "totalDeposited": 750,
     "inviteCode": "sn_1H0VEAA",
-    "lastActiveTime": 1796918940336,
-    "lastActive": "2026-12-10T16:09:00.336Z"
+    "lastActiveTime": 1797411858934,
+    "lastActive": {
+      "_seconds": 1797411860,
+      "_nanoseconds": 410000000
+    },
+    "deviceId": "sn_kcfqahqkd_1796905942347",
+    "lastIp": "103.87.250.215",
+    "approvedDepositsCount": 3,
+    "balance": "4070.40",
+    "mainBalance": "4070.40",
+    "totalDeposited": 1960,
+    "totalDeposit": 1960,
+    "deposit": 1960,
+    "userBalance": "4070.40",
+    "updatedAt": "2026-12-16T09:39:51.315Z"
   },
   "atikmiya120": {
     "id": "8LseFQbpxOcV61odBLpddZZRjJi2",
@@ -15712,8 +15715,6 @@
     "personalWinRate": 50,
     "role": "user",
     "registrationDate": "2026-12-10T13:36:20.131Z",
-    "deviceId": "sn_wkw8mje7u_1796451687950",
-    "lastIp": "103.116.118.200",
     "isOnline": true,
     "deviceInfo": "Android Device",
     "bankAccounts": [
@@ -15729,19 +15730,24 @@
       }
     ],
     "rewardTier": 3,
-    "mainBalance": "2860.40",
-    "totalDeposit": 550,
-    "deposit": 550,
-    "userBalance": "2860.40",
     "withdrawEnabled": true,
     "bonus": 0,
-    "approvedDepositsCount": 2,
-    "balance": "0.00",
-    "updatedAt": "2026-12-13T16:05:37.623Z",
-    "totalDeposited": 750,
     "inviteCode": "sn_1H0VEAA",
-    "lastActiveTime": 1796918940336,
-    "lastActive": "2026-12-10T16:09:00.336Z"
+    "lastActiveTime": 1797411858934,
+    "lastActive": {
+      "_seconds": 1797411860,
+      "_nanoseconds": 410000000
+    },
+    "deviceId": "sn_kcfqahqkd_1796905942347",
+    "lastIp": "103.87.250.215",
+    "approvedDepositsCount": 3,
+    "balance": "4070.40",
+    "mainBalance": "4070.40",
+    "totalDeposited": 1960,
+    "totalDeposit": 1960,
+    "deposit": 1960,
+    "userBalance": "4070.40",
+    "updatedAt": "2026-12-16T09:39:51.315Z"
   },
   "8a2B0Yidi2S6vcSg8P6R3cI8uga2": {
     "id": "8a2B0Yidi2S6vcSg8P6R3cI8uga2",
@@ -66635,5 +66641,19 @@
     "uid": "testuser99",
     "id": "testuser99",
     "updatedAt": "2026-12-16T08:35:16.752Z"
+  },
+  "verify_wallet": {
+    "username": "verify_wallet",
+    "balance": "1056.00",
+    "uid": "verify_wallet",
+    "id": "verify_wallet",
+    "updatedAt": "2026-12-16T09:41:35.309Z"
+  },
+  "diag_user_1": {
+    "username": "diag_user_1",
+    "balance": "1056.00",
+    "uid": "diag_user_1",
+    "id": "diag_user_1",
+    "updatedAt": "2026-12-16T09:47:45.299Z"
   }
 }
