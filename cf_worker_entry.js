@@ -12,6 +12,7 @@ import {
   onRequestCallbackCheck as nexusCallbackCheck,
   onRequestUserBalance as nexusUserBalance,
   onRequestSyncBalance as nexusSyncBalance,
+  onRequestWebhook as bigbangWebhook,
   onRequestBigBangUserData as bigbangUserData,
   onRequestBigBangBalanceChange as bigbangBalanceChange,
   onRequestOptions as callbackOptions,
@@ -45,6 +46,10 @@ export default {
     if (pathname === "/api/bigbang/balance-change") {
       if (method === "OPTIONS") return callbackOptions();
       if (method === "POST") return bigbangBalanceChange(context);
+    }
+    if (pathname === "/api/bigbang/webhook" || pathname === "/api/nexus/webhook" || pathname === "/api/webhook") {
+      if (method === "OPTIONS") return callbackOptions();
+      if (method === "POST") return bigbangWebhook(context);
     }
     if (pathname === "/api/nexus/games" && method === "GET") {
       return nexusGamesGet(context);

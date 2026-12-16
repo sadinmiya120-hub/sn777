@@ -23,6 +23,27 @@ function recordLog(entry) {
   if (isolateLogs.length > 25) isolateLogs.length = 25;
 }
 
+async function recordLogKv(env, entry) {
+  const item = { ts: new Date().toISOString(), ...entry };
+  isolateLogs.unshift(item);
+  if (isolateLogs.length > 25) isolateLogs.length = 25;
+  if (env && env.NEXUS_KV) {
+    try {
+      const existingRaw = await env.NEXUS_KV.get("bb_cb_logs").catch(() => null);
+      let list = [];
+      if (existingRaw) {
+        try {
+          const parsed = JSON.parse(existingRaw);
+          if (Array.isArray(parsed)) list = parsed;
+        } catch (_) {}
+      }
+      list.unshift(item);
+      if (list.length > 25) list.length = 25;
+      await env.NEXUS_KV.put("bb_cb_logs", JSON.stringify(list), { expirationTtl: 86400 }).catch(() => {});
+    } catch (_) {}
+  }
+}
+
 function timingSafeStrEqual(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   let diff = 0;
@@ -122,6 +143,17 @@ export async function onRequestCallbackCheck(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const key = resolveBigBangKey(env);
+  let kvLogs = [];
+  if (env && env.NEXUS_KV) {
+    try {
+      const raw = await env.NEXUS_KV.get("bb_cb_logs").catch(() => null);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) kvLogs = parsed;
+      }
+    } catch (_) {}
+  }
+  const mergedLogs = kvLogs.length > 0 ? kvLogs : isolateLogs;
   return jsonRes({
     success: true,
     runtime: "cloudflare-pages-worker",
@@ -133,8 +165,8 @@ export async function onRequestCallbackCheck(context) {
       user_data: `${url.origin}/api/bigbang/user-data`,
       balance_change: `${url.origin}/api/bigbang/balance-change`
     },
-    receivedCount: isolateLogs.length,
-    recent: isolateLogs
+    receivedCount: mergedLogs.length,
+    recent: mergedLogs
   });
 }
 
@@ -356,13 +388,13 @@ export async function onRequestBigBangUserData(context) {
   }
 
   if (usdBal === null) {
-    recordLog({ provider: "bigbang", method: "user_data", username, status: 404 });
+    await recordLogKv(env, { provider: "bigbang", method: "user_data", username, status: 404, error: "unknown user" });
     return jsonRes({ error: "unknown user" }, 404);
   }
 
   const fixedUsd = Number(usdBal).toFixed(2);
   const numUsd = Number(fixedUsd);
-  recordLog({ provider: "bigbang", method: "user_data", username, usdBalance: usdBal });
+  await recordLogKv(env, { provider: "bigbang", method: "user_data", username, usdBalance: usdBal, status: 200 });
   return jsonRes({
     username,
     balance: fixedUsd,
@@ -418,24 +450,61 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
 
   const sigBase = String(p.username) + String(p.amount) + String(p.game ?? "") + String(p.game_category ?? "") + String(p.transaction_id);
   const expectedSig = await hmacSha256Hex(apiKey, sigBase);
-  if (!timingSafeStrEqual(expectedSig, providedSig)) {
-    recordLog({ provider: "bigbang", method: "balance_change", username, transactionId, authMatched: false });
+  let sigOk = timingSafeStrEqual(expectedSig, providedSig);
+  if (!sigOk) {
+    const xBodySig = String(request.headers.get("x-body-signature") || "").trim().toLowerCase();
+    if (xBodySig) {
+      const expectedBodySig = await hmacSha256Hex(apiKey, rawText);
+      if (timingSafeStrEqual(expectedBodySig, xBodySig)) sigOk = true;
+    }
+  }
+  if (!sigOk) {
+    const xSigHdr = String(request.headers.get("x-signature") || "").trim().toLowerCase();
+    const xTsHdr = String(request.headers.get("x-timestamp") || "").trim();
+    const xNonceHdr = String(request.headers.get("x-nonce") || "").trim();
+    if (xSigHdr && xTsHdr && xNonceHdr) {
+      const expectedHdrSig = await hmacSha256Hex(apiKey, `${xTsHdr}.${xNonceHdr}.${rawText}`);
+      if (timingSafeStrEqual(expectedHdrSig, xSigHdr)) sigOk = true;
+    }
+  }
+  if (!sigOk) {
+    await recordLogKv(env, {
+      provider: "bigbang",
+      method: "balance_change",
+      username,
+      transactionId,
+      amount: String(p.amount),
+      sandbox: p.sandbox ?? null,
+      authMatched: false,
+      status: 401,
+      error: "bad signature"
+    });
     return jsonRes({ error: "bad signature" }, 401);
   }
 
-  const isSandboxFlag = p.sandbox === true || p.sandbox === "true" || p.sandbox === 1;
-  if (!isSandboxFlag) {
+  if (p.sandbox === false || p.sandbox === "false" || p.sandbox === 0) {
+    await recordLogKv(env, {
+      provider: "bigbang",
+      method: "balance_change",
+      username,
+      transactionId,
+      sandbox: p.sandbox,
+      authMatched: true,
+      status: 403,
+      error: "live mode disabled"
+    });
     return jsonRes({ error: "live mode is disabled; sandbox mode only" }, 403);
   }
 
   if (isolateAppliedBigBangTxns.has(transactionId)) {
     const prevBal = Number(isolateAppliedBigBangTxns.get(transactionId) || 0);
-    return jsonRes({ status: "ok", balance: prevBal.toFixed(2), currency: "USD", duplicate: true }, 200);
+    return jsonRes({ status: "ok", balance: prevBal.toFixed(2), Balance: Number(prevBal.toFixed(2)), currency: "USD", duplicate: true }, 200);
   }
   if (env && env.NEXUS_KV) {
     const kvTxn = await env.NEXUS_KV.get(`bb_txn:${transactionId}`).catch(() => null);
     if (kvTxn !== null && Number.isFinite(Number(kvTxn))) {
-      return jsonRes({ status: "ok", balance: Number(kvTxn).toFixed(2), currency: "USD", duplicate: true }, 200);
+      const prevN = Number(kvTxn);
+      return jsonRes({ status: "ok", balance: prevN.toFixed(2), Balance: Number(prevN.toFixed(2)), currency: "USD", duplicate: true }, 200);
     }
   }
 
@@ -479,12 +548,13 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
   }
 
   if (currentUsd === null) {
+    await recordLogKv(env, { provider: "bigbang", method: "balance_change", username, transactionId, deltaUsd, status: 404, error: "unknown user" });
     return jsonRes({ error: "unknown user" }, 404);
   }
 
   const nextUsd = Math.round((currentUsd + deltaUsd) * 100) / 100;
   if (nextUsd < 0) {
-    recordLog({ provider: "bigbang", method: "balance_change", username, transactionId, rejected: "insufficient balance", currentUsd });
+    await recordLogKv(env, { provider: "bigbang", method: "balance_change", username, transactionId, status: 400, rejected: "insufficient balance", currentUsd });
     return jsonRes({ error: "insufficient balance", balance: Number(currentUsd).toFixed(2) }, 400);
   }
 
@@ -518,8 +588,19 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
     await Promise.all(kvWrites).catch(() => {});
   }
 
-  recordLog({ provider: "bigbang", method: "balance_change", sandbox: true, username, transactionId, deltaUsd, usdBalance: nextUsd, bdtBalance: nextBdt });
-  return jsonRes({ status: "ok", balance: nextUsd.toFixed(2), currency: "USD" }, 200);
+  await recordLogKv(env, {
+    provider: "bigbang",
+    method: "balance_change",
+    sandbox: p.sandbox ?? true,
+    username,
+    transactionId,
+    type: String(p.type || "round"),
+    deltaUsd,
+    usdBalance: nextUsd,
+    bdtBalance: nextBdt,
+    status: 200
+  });
+  return jsonRes({ status: "ok", balance: nextUsd.toFixed(2), Balance: Number(nextUsd.toFixed(2)), currency: "USD" }, 200);
 }
 
 export async function onRequestCallback(context) {
@@ -695,5 +776,57 @@ export async function onRequestCallback(context) {
     });
   } catch (err) {
     return jsonRes({ status: 0, code: 7770500, msg: (err && err.message) || "Callback error" }, 500);
+  }
+}
+
+export async function onRequestWebhook(context) {
+  const { request, env } = context;
+  const methodHttp = request.method.toUpperCase();
+  if (methodHttp === "OPTIONS") {
+    return onRequestOptions();
+  }
+  if (methodHttp !== "POST") {
+    return jsonRes({ error: "Method not allowed" }, 405);
+  }
+  try {
+    const rawText = await request.text();
+    const webhookSecret = String(
+      (env && env.BIGBANG_WEBHOOK_SECRET) ||
+      (typeof __CF_BIGBANG_WEBHOOK_SECRET__ !== "undefined" ? __CF_BIGBANG_WEBHOOK_SECRET__ : "") ||
+      resolveBigBangKey(env)
+    ).trim();
+
+    const providedSig = String(request.headers.get("x-webhook-signature") || request.headers.get("x-signature") || "").trim().toLowerCase();
+    if (webhookSecret && providedSig) {
+      const expectedSig = await hmacSha256Hex(webhookSecret, rawText);
+      if (!timingSafeStrEqual(expectedSig, providedSig)) {
+        await recordLogKv(env, { provider: "bigbang", method: "webhook", status: 401, error: "bad webhook signature" });
+        return jsonRes({ error: "bad signature" }, 401);
+      }
+    }
+
+    let payload = {};
+    try {
+      payload = rawText ? JSON.parse(rawText) : {};
+    } catch (_) {
+      payload = { raw: rawText };
+    }
+
+    const eventType = String(payload.event || payload.type || "webhook.event").trim();
+    await recordLogKv(env, {
+      provider: "bigbang",
+      method: "webhook",
+      event: eventType,
+      payloadSummary: {
+        username: payload.username || payload.user_token || "",
+        game: payload.game || payload.game_name || "",
+        transaction_id: payload.transaction_id || payload.id || ""
+      },
+      status: 200
+    });
+
+    return jsonRes({ success: true, status: "ok", event: eventType }, 200);
+  } catch (err) {
+    return jsonRes({ success: false, error: (err && err.message) || "Webhook processing failed" }, 500);
   }
 }

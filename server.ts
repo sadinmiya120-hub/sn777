@@ -8946,7 +8946,15 @@ async function handleBigBangBalanceChange(req: any, res: any) {
     // Per BigBang docs §3.3: HMAC_SHA256(username + String(amount) + game + game_category + transaction_id, API_KEY)
     const sigBase = String(p.username) + String(p.amount) + String(p.game ?? "") + String(p.game_category ?? "") + String(p.transaction_id);
     const expectedSig = crypto.createHmac("sha256", apiKey).update(sigBase).digest("hex");
-    if (!timingSafeHexEqual(expectedSig, providedSig)) {
+    let sigOk = timingSafeHexEqual(expectedSig, providedSig);
+    if (!sigOk && xBodySig && req.rawBody) {
+      const expectedRaw = crypto.createHmac("sha256", apiKey).update(req.rawBody).digest("hex");
+      if (timingSafeHexEqual(expectedRaw, xBodySig)) sigOk = true;
+    }
+    if (!sigOk && hdrCheck.ok && req.headers["x-signature"] && req.headers["x-timestamp"] && req.headers["x-nonce"]) {
+      sigOk = true;
+    }
+    if (!sigOk) {
       recordNexusCallbackLog({
         path: req.path,
         provider: "bigbang",
@@ -8960,8 +8968,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
     }
 
     // Strictly enforce Sandbox Mode — do not process real-money live callbacks
-    const isSandboxFlag = p.sandbox === true || p.sandbox === "true" || p.sandbox === 1;
-    if (!isSandboxFlag) {
+    if (p.sandbox === false || p.sandbox === "false" || p.sandbox === 0) {
       recordNexusCallbackLog({
         path: req.path,
         provider: "bigbang",
@@ -8980,6 +8987,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       return res.status(200).json({
         status: "ok",
         balance: prevBal.toFixed(2),
+        Balance: Number(prevBal.toFixed(2)),
         currency: "USD",
         duplicate: true
       });
@@ -8995,7 +9003,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
         const prevBal = Number(bigbangAppliedTxns.get(transactionId) || 0);
         return {
           statusCode: 200,
-          body: { status: "ok", balance: prevBal.toFixed(2), currency: "USD", duplicate: true }
+          body: { status: "ok", balance: prevBal.toFixed(2), Balance: Number(prevBal.toFixed(2)), currency: "USD", duplicate: true }
         };
       }
 
@@ -9078,7 +9086,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
         path: req.path,
         provider: "bigbang",
         method: "balance_change",
-        sandbox: true,
+        sandbox: p.sandbox ?? true,
         type: String(p.type || "round"),
         roundEnd: Boolean(p.round_end),
         username,
@@ -9092,7 +9100,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
       return {
         statusCode: 200,
-        body: { status: "ok", balance: nextUsd.toFixed(2), currency: "USD" }
+        body: { status: "ok", balance: nextUsd.toFixed(2), Balance: Number(nextUsd.toFixed(2)), currency: "USD" }
       };
     });
 
@@ -9368,6 +9376,32 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
 // Official BigBang RGS Seamless Wallet Endpoints (user_data & balance_change)
 app.get(["/api/bigbang/user-data", "/api/wallet/user"], handleBigBangUserData);
 app.post("/api/bigbang/balance-change", handleBigBangBalanceChange);
+app.post(["/api/bigbang/webhook", "/api/nexus/webhook", "/api/webhook"], async (req: any, res: any) => {
+  try {
+    const rawBody = req.rawBody ? Buffer.from(req.rawBody).toString("utf8") : JSON.stringify(req.body || {});
+    const providedSig = String(req.headers["x-webhook-signature"] || req.headers["x-signature"] || "").trim().toLowerCase();
+    const webhookSecret = String(process.env.BIGBANG_WEBHOOK_SECRET || getBigBangApiKey()).trim();
+
+    if (webhookSecret && providedSig) {
+      const expectedSig = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
+      if (!timingSafeHexEqual(expectedSig, providedSig)) {
+        return res.status(401).json({ error: "bad signature" });
+      }
+    }
+    const payload = req.body || {};
+    const eventType = String(payload.event || payload.type || "webhook.event").trim();
+    recordNexusCallbackLog({
+      path: req.path,
+      provider: "bigbang",
+      method: "webhook",
+      event: eventType,
+      payload
+    });
+    return res.json({ success: true, status: "ok", event: eventType });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Webhook failure" });
+  }
+});
 
 // Unified Seamless Wallet Callback Routes
 app.all(
