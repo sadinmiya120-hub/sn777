@@ -9007,9 +9007,23 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       });
     }
 
-    const deltaUsd = Number(amountRaw);
-    if (!Number.isFinite(deltaUsd)) {
+    const rawAmt = Number(amountRaw);
+    if (!Number.isFinite(rawAmt)) {
       return res.status(400).json({ error: "invalid amount" });
+    }
+    const txnType = String(p.type || p.txn_type || p.action || p.operation || "").toLowerCase().trim();
+    const isBet = txnType === "bet" || txnType === "debit" || txnType === "wager" || txnType === "stake" || txnType.includes("bet") || txnType.includes("debit");
+    const isWin = txnType === "win" || txnType === "credit" || txnType === "payout" || txnType.includes("win") || txnType.includes("credit") || txnType.includes("payout");
+
+    let deltaUsd = rawAmt;
+    if (isBet) {
+      deltaUsd = -Math.abs(rawAmt);
+    } else if (isWin) {
+      deltaUsd = Math.abs(rawAmt);
+    } else if (p.bet !== undefined && Number(p.bet) > 0 && rawAmt > 0) {
+      deltaUsd = -Math.abs(rawAmt);
+    } else if (p.win !== undefined && Number(p.win) > 0 && rawAmt > 0) {
+      deltaUsd = Math.abs(rawAmt);
     }
 
     const out = await withNexusUserLock(`bb_${username}`, async () => {
