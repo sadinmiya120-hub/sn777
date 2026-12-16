@@ -19,10 +19,10 @@
       "amount": 500,
       "finalCredit": 500,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.168Z",
-      "updatedAt": "2026-12-13T04:54:42.168Z"
+      "approvedAt": "2026-12-16T00:37:03.126Z",
+      "updatedAt": "2026-12-16T00:37:03.126Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.172Z"
+    "updatedAt": "2026-12-16T00:37:03.134Z"
   },
   {
     "key": "transactions/ORD_WH_TEST_1795608796341",
@@ -44,10 +44,10 @@
       "amount": 500,
       "finalCredit": 500,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.168Z",
-      "updatedAt": "2026-12-13T04:54:42.168Z"
+      "approvedAt": "2026-12-16T00:37:03.126Z",
+      "updatedAt": "2026-12-16T00:37:03.126Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.172Z"
+    "updatedAt": "2026-12-16T00:37:03.135Z"
   },
   {
     "key": "deposits/ORD_TEST_AUTO",
@@ -69,10 +69,10 @@
       "amount": 500,
       "finalCredit": 500,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.175Z",
-      "updatedAt": "2026-12-13T04:54:42.175Z"
+      "approvedAt": "2026-12-16T00:37:03.169Z",
+      "updatedAt": "2026-12-16T00:37:03.169Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.178Z"
+    "updatedAt": "2026-12-16T00:37:03.173Z"
   },
   {
     "key": "transactions/ORD_TEST_AUTO",
@@ -94,10 +94,10 @@
       "amount": 500,
       "finalCredit": 500,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.175Z",
-      "updatedAt": "2026-12-13T04:54:42.175Z"
+      "approvedAt": "2026-12-16T00:37:03.169Z",
+      "updatedAt": "2026-12-16T00:37:03.169Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.178Z"
+    "updatedAt": "2026-12-16T00:37:03.173Z"
   },
   {
     "key": "deposits/test_doc_1791263980496",
@@ -119,10 +119,10 @@
       "amount": 0,
       "finalCredit": 0,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.180Z",
-      "updatedAt": "2026-12-13T04:54:42.180Z"
+      "approvedAt": "2026-12-16T00:37:03.192Z",
+      "updatedAt": "2026-12-16T00:37:03.192Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.183Z"
+    "updatedAt": "2026-12-16T00:37:03.196Z"
   },
   {
     "key": "transactions/test_doc_1791263980496",
@@ -144,9 +144,19 @@
       "amount": 0,
       "finalCredit": 0,
       "tradeNo": "",
-      "approvedAt": "2026-12-13T04:54:42.180Z",
-      "updatedAt": "2026-12-13T04:54:42.180Z"
+      "approvedAt": "2026-12-16T00:37:03.192Z",
+      "updatedAt": "2026-12-16T00:37:03.192Z"
     },
-    "updatedAt": "2026-12-13T04:54:42.183Z"
+    "updatedAt": "2026-12-16T00:37:03.197Z"
+  },
+  {
+    "key": "users/cap_verify_user",
+    "collection": "users",
+    "docId": "cap_verify_user",
+    "data": {
+      "balance": "1056.00",
+      "lastGameActivity": "2026-12-16T00:37:44.356Z"
+    },
+    "updatedAt": "2026-12-16T00:37:44.435Z"
   }
 ]

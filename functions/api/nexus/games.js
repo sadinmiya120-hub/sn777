@@ -17,13 +17,7 @@ export async function onRequestGet(context) {
   } catch (e) {}
 
   if (!catalog || !Array.isArray(catalog.games)) {
-    return new Response(JSON.stringify({ success: false, error: "Catalog not available" }), {
-      status: 500,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*"
-      }
-    });
+    catalog = { syncedAt: "", providers: [], games: [] };
   }
 
   const HOT_EXACT_RANK = [
@@ -120,8 +114,21 @@ export async function onRequestGet(context) {
   }
 
   let list = catalog.games;
-  if (category && category !== "all" && category !== "hot") {
-    list = list.filter((g) => (g.type || "").toLowerCase() === category.toLowerCase());
+  const catLower = category.toLowerCase();
+  if (catLower && catLower !== "all" && catLower !== "hot") {
+    if (catLower === "mn" || catLower === "crash") {
+      list = list.filter((g) => {
+        const gt = (g.type || "").toLowerCase();
+        return gt === "crash" || gt === "mn";
+      });
+    } else if (catLower === "live" || catLower === "casino") {
+      list = list.filter((g) => {
+        const gt = (g.type || "").toLowerCase();
+        return gt === "live" || gt === "casino";
+      });
+    } else {
+      list = list.filter((g) => (g.type || "").toLowerCase() === catLower);
+    }
   }
   if (provider && provider !== "ALL") {
     list = list.filter((g) => (g.provider_code || "").toUpperCase() === provider);
@@ -134,7 +141,7 @@ export async function onRequestGet(context) {
       (g.game_code || "").toLowerCase().includes(query)
     );
   }
-  if (category === "hot" && provider === "ALL" && !query) {
+  if ((catLower === "hot" || catLower === "mn" || catLower === "crash" || catLower === "live") && provider === "ALL" && !query) {
     list = [...list].sort((a, b) => getHotScore(b) - getHotScore(a));
   }
 

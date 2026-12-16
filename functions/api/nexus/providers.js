@@ -12,19 +12,16 @@ export async function onRequestGet(context) {
   } catch (e) {}
 
   if (!catalog || !Array.isArray(catalog.providers)) {
-    return new Response(JSON.stringify({ success: false, error: "Catalog not available" }), {
-      status: 500,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*"
-      }
-    });
+    catalog = { syncedAt: "", providers: [], games: [] };
   }
 
   const categoryCounts = { all: catalog.games.length };
   for (const g of catalog.games) {
-    const t = g.type || "slot";
+    const t = (g.type || "slot").toLowerCase();
     categoryCounts[t] = (categoryCounts[t] || 0) + 1;
+  }
+  if (categoryCounts.crash) {
+    categoryCounts["MN"] = categoryCounts.crash;
   }
 
   return new Response(JSON.stringify({

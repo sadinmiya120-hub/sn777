@@ -15,6 +15,47 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function fromBase64Url(b64u) {
+  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64u.length + 3) % 4);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function verifySessionToken(secret, token, expectedUserCode) {
+  try {
+    if (!token || typeof token !== "string" || !token.includes(".")) return null;
+    const parts = token.split(".");
+    const dataB64 = parts[0];
+    const sigB64 = parts[1];
+    if (!dataB64 || !sigB64) return null;
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const sigBytes = fromBase64Url(sigB64);
+    const ok = await crypto.subtle.verify("HMAC", key, sigBytes, enc.encode(dataB64));
+    if (!ok) return null;
+    const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(dataB64)));
+    if (!parsed || parsed.u !== expectedUserCode) return null;
+    const openedAt = Number(parsed.o || 0);
+    if (!openedAt || Date.now() - openedAt > 24 * 60 * 60 * 1000) return null;
+    return {
+      u: String(parsed.u),
+      r: Math.max(0, Number(parsed.r || 0) || 0),
+      b: Number(parsed.b || 0) || 0,
+      o: openedAt
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 function isRetryableNexus(result) {
   if (!result) return true;
   if (result.status === 429 || result.status === 502 || result.status === 503 || result.status === 504) return true;
@@ -107,10 +148,10 @@ export async function onRequestPost(context) {
       return jsonRes({ success: true, mode: "seamless", balance: null });
     }
 
-    const agentCode = ((env && env.NEXUSGGR_AGENT_CODE) || (typeof __CF_NEXUS_AGENT_CODE__ !== "undefined" ? __CF_NEXUS_AGENT_CODE__ : "") || "test_demo").trim();
-    const agentToken = ((env && env.NEXUSGGR_AGENT_TOKEN) || (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "") || "b947a3bc26ae0a10e79624243af90d8a").trim();
-    const apiUrl = ((env && env.NEXUSGGR_API_URL) || (typeof __CF_NEXUS_API_URL__ !== "undefined" ? __CF_NEXUS_API_URL__ : "") || "https://api.nexusggr.dev").trim();
-    if (!agentCode || !agentToken) {
+    const agentCode = ((env && env.NEXUSGGR_AGENT_CODE) || (typeof __CF_NEXUS_AGENT_CODE__ !== "undefined" ? __CF_NEXUS_AGENT_CODE__ : "") || "").trim();
+    const agentToken = ((env && env.NEXUSGGR_AGENT_TOKEN) || (typeof __CF_NEXUS_AGENT_TOKEN__ !== "undefined" ? __CF_NEXUS_AGENT_TOKEN__ : "") || "").trim();
+    const apiUrl = ((env && env.NEXUSGGR_API_URL) || (typeof __CF_NEXUS_API_URL__ !== "undefined" ? __CF_NEXUS_API_URL__ : "") || "").trim();
+    if (!apiUrl || !agentCode || !agentToken) {
       return jsonRes({ success: true, mode: "seamless", balance: null });
     }
     const isClose = Boolean(body.close);
@@ -163,26 +204,38 @@ export async function onRequestPost(context) {
     const totalDebit = Number(info.user.total_debit ?? 0) || 0;
     const totalCredit = Number(info.user.total_credit ?? 0) || 0;
 
-    const baselineRaw = body.baselineDebit !== undefined && body.baselineDebit !== null && body.baselineDebit !== ""
-      ? Number(body.baselineDebit)
-      : NaN;
+    const verifiedToken = await verifySessionToken(agentToken, String(body.sessionToken || ""), userCode);
+    const reservedBalance = verifiedToken ? verifiedToken.r : 0;
+
+    const baselineRaw = verifiedToken
+      ? verifiedToken.b
+      : (body.baselineDebit !== undefined && body.baselineDebit !== null && body.baselineDebit !== ""
+          ? Number(body.baselineDebit)
+          : NaN);
     const expectedRaw = body.expectedBalance !== undefined && body.expectedBalance !== null && body.expectedBalance !== ""
       ? Number(String(body.expectedBalance).replace(/,/g, ""))
       : NaN;
 
     const hasBaseline = Number.isFinite(baselineRaw);
     const hasExpected = Number.isFinite(expectedRaw);
+    const expectedNexus = hasExpected ? Math.max(0, Number((expectedRaw - reservedBalance).toFixed(2))) : NaN;
+    const openedAtRaw = verifiedToken ? verifiedToken.o : (Number(body.openedAt || 0) || 0);
+    const withinInitialSettle = Boolean(openedAtRaw && (Date.now() - openedAtRaw < 4000));
 
     if (
+      !isClose &&
+      withinInitialSettle &&
       hasBaseline &&
       hasExpected &&
-      ((curBal === 0 && expectedRaw > 0 && totalDebit <= baselineRaw) ||
-        (curBal < expectedRaw && totalDebit <= baselineRaw && !isClose))
+      curBal === 0 &&
+      expectedNexus > 0 &&
+      totalDebit <= baselineRaw
     ) {
       return jsonRes({
         success: true,
         mode: "transfer",
         balance: null,
+        reservedBalance: reservedBalance.toFixed(2),
         totalDebit,
         serverAuthority: false
       });
@@ -200,10 +253,14 @@ export async function onRequestPost(context) {
       }).catch(() => null);
     }
 
+    const totalBal = Math.max(0, Number((reservedBalance + curBal).toFixed(2)));
+
     return jsonRes({
       success: true,
       mode: "transfer",
-      balance: curBal.toFixed(2),
+      balance: totalBal.toFixed(2),
+      nexusBalance: curBal.toFixed(2),
+      reservedBalance: reservedBalance.toFixed(2),
       totalDebit,
       totalCredit,
       serverAuthority: true

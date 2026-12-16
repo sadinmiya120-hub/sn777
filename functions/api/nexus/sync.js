@@ -12,13 +12,7 @@ export async function onRequestPost(context) {
   } catch (_e) {}
 
   if (!catalog || !Array.isArray(catalog.games)) {
-    return new Response(JSON.stringify({ success: false, error: "Catalog not available" }), {
-      status: 500,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*"
-      }
-    });
+    catalog = { syncedAt: "", providers: [], games: [] };
   }
 
   return new Response(JSON.stringify({

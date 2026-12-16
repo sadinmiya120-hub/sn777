@@ -84,8 +84,13 @@ import {
   syncNexusCatalog,
   launchNexusGame,
   getNexusConfig,
+  getNexusUserBalance,
   transferSyncToNexus,
   transferPullFromNexus,
+  getBigBangApiKey,
+  getBigBangBdtPerUsd,
+  isSandboxKey,
+  fetchBigBangAccountStatus,
   type NexusCatalog
 } from "./nexusggr_service.ts";
 // Process safety
@@ -137,7 +142,12 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: "50mb" }));
+app.use(express.json({
+  limit: "50mb",
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 app.use(express.text({ type: ["text/*", "application/*"], limit: "50mb" }));
 app.use((err: any, _req: any, res: any, next: any) => {
@@ -750,7 +760,7 @@ function getLocalUsersStore(): Record<string, any> {
 
 function parseBalNum(v: any): number | null {
   if (v === undefined || v === null || v === "") return null;
-  const n = typeof v === "number" ? v : parseFloat(String(v).replace(/,/g, ""));
+  const n = typeof v === "number" ? v : parseFloat(String(v).replace(/[^0-9.-]/g, ""));
   if (!Number.isFinite(n) || n < 0) return null;
   return n;
 }
@@ -7878,13 +7888,13 @@ app.post("/api/confirm-referral-credit", (req, res) => {
   }
 });
 
-// --- Official NexusGGR Demo/Staging API Routes ---
+// --- Game API Routes (cleared & ready for new provider integration) ---
 async function ensureNexusCatalogReady(): Promise<NexusCatalog> {
   const cached = getCachedNexusCatalog();
   if (cached && cached.games.length > 0) {
     return cached;
   }
-  return await syncNexusCatalog();
+  return { syncedAt: "", providers: [], games: [] };
 }
 
 const HOT_EXACT_RANK: Array<[string, string | null, number]> = [
@@ -7985,8 +7995,11 @@ app.get("/api/nexus/providers", async (_req, res) => {
     const catalog = await ensureNexusCatalogReady();
     const categoryCounts: Record<string, number> = { all: catalog.games.length };
     for (const g of catalog.games) {
-      const t = g.type || "slot";
+      const t = (g.type || "slot").toLowerCase();
       categoryCounts[t] = (categoryCounts[t] || 0) + 1;
+    }
+    if (categoryCounts.crash) {
+      categoryCounts["MN"] = categoryCounts.crash;
     }
     return res.json({
       success: true,
@@ -7996,7 +8009,7 @@ app.get("/api/nexus/providers", async (_req, res) => {
       providers: catalog.providers
     });
   } catch (err: any) {
-    console.error("[NexusGGR Providers Error]:", err?.message);
+    console.error("[BigBang Providers Error]:", err?.message);
     return res.status(500).json({ success: false, error: err?.message || "Failed to load providers" });
   }
 });
@@ -8012,8 +8025,21 @@ app.get("/api/nexus/games", async (req, res) => {
 
     let list = catalog.games;
 
-    if (category && category !== "all" && category !== "hot") {
-      list = list.filter((g) => g.type.toLowerCase() === category.toLowerCase());
+    const catLower = category.toLowerCase();
+    if (catLower && catLower !== "all" && catLower !== "hot") {
+      if (catLower === "mn" || catLower === "crash") {
+        list = list.filter((g) => {
+          const gt = (g.type || "").toLowerCase();
+          return gt === "crash" || gt === "mn";
+        });
+      } else if (catLower === "live" || catLower === "casino") {
+        list = list.filter((g) => {
+          const gt = (g.type || "").toLowerCase();
+          return gt === "live" || gt === "casino";
+        });
+      } else {
+        list = list.filter((g) => (g.type || "").toLowerCase() === catLower);
+      }
     }
 
     if (provider && provider !== "ALL") {
@@ -8029,7 +8055,7 @@ app.get("/api/nexus/games", async (req, res) => {
       );
     }
 
-    if (category === "hot" && provider === "ALL" && !query) {
+    if ((catLower === "hot" || catLower === "mn" || catLower === "crash" || catLower === "live") && provider === "ALL" && !query) {
       list = [...list].sort((a, b) => getHotScore(b) - getHotScore(a));
     }
 
@@ -8057,6 +8083,16 @@ app.get("/api/nexus/games", async (req, res) => {
 
 app.post("/api/nexus/sync", async (_req, res) => {
   try {
+    try {
+      getNexusConfig();
+    } catch {
+      return res.json({
+        success: true,
+        syncedAt: "",
+        providerCount: 0,
+        gameCount: 0
+      });
+    }
     const catalog = await syncNexusCatalog();
     return res.json({
       success: true,
@@ -8078,7 +8114,7 @@ app.post("/api/nexus/sync", async (_req, res) => {
       });
     }
     console.error("[NexusGGR Sync Error]:", errMsg);
-    return res.status(500).json({ success: false, error: errMsg || "Failed to sync NexusGGR catalog" });
+    return res.status(500).json({ success: false, error: errMsg || "Failed to sync catalog" });
   }
 });
 
@@ -8090,16 +8126,112 @@ function recordNexusCallbackLog(entry: Record<string, any>) {
   if (nexusCallbackLogs.length > 25) nexusCallbackLogs.length = 25;
 }
 
-app.get("/api/nexus/callback-check", (_req, res) => {
+app.get("/api/nexus/callback-check", async (req, res) => {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").trim();
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  const origin = host ? `${proto}://${host}` : "";
+  const account = await fetchBigBangAccountStatus();
   return res.json({
     success: true,
+    sandboxOnly: true,
+    bdtPerUsd: getBigBangBdtPerUsd(),
+    bigbangAccount: account,
+    recommendedCallbacks: {
+      user_data: origin ? `${origin}/api/bigbang/user-data` : "/api/bigbang/user-data",
+      balance_change: origin ? `${origin}/api/bigbang/balance-change` : "/api/bigbang/balance-change"
+    },
     receivedCount: nexusCallbackLogs.length,
     recent: nexusCallbackLogs
   });
 });
 
+type TransferSessionRecord = {
+  mainBalance: number;
+  reservedBalance: number;
+  baselineDebit: number;
+  lastNexusBal: number;
+  openedAt: number;
+};
+
+const TRANSFER_SESSIONS_FILE = path.join(process.cwd(), "data", "nexus_transfer_sessions.json");
 const nexusUserLocks = new Map<string, Promise<any>>();
-const activeTransferSessions = new Map<string, { mainBalance: number; baselineDebit: number; lastNexusBal: number; openedAt: number }>();
+const activeTransferSessions = new Map<string, TransferSessionRecord>();
+
+function loadTransferSessionsFromDisk() {
+  try {
+    if (!fs.existsSync(TRANSFER_SESSIONS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(TRANSFER_SESSIONS_FILE, "utf8"));
+    if (raw && typeof raw === "object") {
+      const now = Date.now();
+      for (const [k, v] of Object.entries<any>(raw)) {
+        if (!v || typeof v !== "object") continue;
+        const openedAt = Number(v.openedAt || 0);
+        if (openedAt && now - openedAt < 24 * 60 * 60 * 1000) {
+          activeTransferSessions.set(k, {
+            mainBalance: Number(v.mainBalance || 0) || 0,
+            reservedBalance: Math.max(0, Number(v.reservedBalance || 0) || 0),
+            baselineDebit: Number(v.baselineDebit || 0) || 0,
+            lastNexusBal: Math.max(0, Number(v.lastNexusBal || 0) || 0),
+            openedAt
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[NexusGGR] Failed reading transfer sessions:", (err as Error)?.message);
+  }
+}
+
+function saveTransferSessionsToDisk() {
+  try {
+    fs.mkdirSync(path.dirname(TRANSFER_SESSIONS_FILE), { recursive: true });
+    const obj: Record<string, TransferSessionRecord> = {};
+    for (const [k, v] of activeTransferSessions.entries()) {
+      obj[k] = v;
+    }
+    fs.writeFileSync(TRANSFER_SESSIONS_FILE, JSON.stringify(obj, null, 2), "utf8");
+  } catch (err) {
+    console.warn("[NexusGGR] Failed saving transfer sessions:", (err as Error)?.message);
+  }
+}
+
+loadTransferSessionsFromDisk();
+
+function signTransferSessionToken(payload: { u: string; r: number; b: number; o: number }): string {
+  try {
+    const { agentToken } = getNexusConfig();
+    const dataB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    const sig = crypto.createHmac("sha256", agentToken).update(dataB64).digest("base64url");
+    return `${dataB64}.${sig}`;
+  } catch {
+    return "";
+  }
+}
+
+function verifyTransferSessionToken(token: string, expectedUserCode: string): { u: string; r: number; b: number; o: number } | null {
+  try {
+    if (!token || typeof token !== "string" || !token.includes(".")) return null;
+    const [dataB64, sig] = token.split(".", 2);
+    if (!dataB64 || !sig) return null;
+    const { agentToken } = getNexusConfig();
+    const expectedSig = crypto.createHmac("sha256", agentToken).update(dataB64).digest("base64url");
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+      return null;
+    }
+    const parsed = JSON.parse(Buffer.from(dataB64, "base64url").toString("utf8"));
+    if (!parsed || parsed.u !== expectedUserCode) return null;
+    const openedAt = Number(parsed.o || 0);
+    if (!openedAt || Date.now() - openedAt > 24 * 60 * 60 * 1000) return null;
+    return {
+      u: String(parsed.u),
+      r: Math.max(0, Number(parsed.r || 0) || 0),
+      b: Number(parsed.b || 0) || 0,
+      o: openedAt
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function withNexusUserLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = nexusUserLocks.get(key) || Promise.resolve();
@@ -8138,19 +8270,30 @@ app.post("/api/nexus/launch", async (req, res) => {
       // Ensure local store has the latest known balance for this player before launch
       if (preferredUser) {
         const clientBal = parseBalNum(body.balance ?? body.client_balance);
+        const cleanKey = userCode.startsWith("sn_") ? userCode.slice(3) : userCode;
         const store = getLocalUsersStore();
-        const ex = store[preferredUser] || store[preferredUser.toLowerCase()];
+        const ex = store[preferredUser] || store[preferredUser.toLowerCase()] || store[cleanKey] || store[cleanKey.toLowerCase()];
         const exNexusTs = Number(ex?.lastNexusTxAt || 0);
         const hasRecentServerTx = Boolean(exNexusTs && (Date.now() - exNexusTs < 300000));
-        if (!ex && clientBal !== null && !isGenericUid(rawUid)) {
-          saveLocalUserStore(rawUid, {
-            ...(rawUsername ? { username: rawUsername } : {}),
+        const storeKey = (!isGenericUid(rawUid) ? rawUid : "") || cleanKey || preferredUser;
+        if (!ex && clientBal !== null) {
+          saveLocalUserStore(storeKey, {
+            ...(rawUsername && !isGenericUid(rawUsername) ? { username: rawUsername } : {}),
             balance: clientBal.toFixed(2)
           });
         } else if (clientBal !== null && !hasRecentServerTx && ex) {
           const curServerBal = parseBalNum(ex.balance) ?? 0;
           if (clientBal > curServerBal) {
-            updateLocalUserBalance(preferredUser, clientBal, 0, false);
+            updateLocalUserBalance(storeKey, clientBal, 0, false);
+          }
+        }
+        if (cleanKey && cleanKey !== storeKey) {
+          const syncedRec = getLocalUsersStore()[storeKey];
+          if (syncedRec && !getLocalUsersStore()[cleanKey]) {
+            saveLocalUserStore(cleanKey, {
+              ...(syncedRec.username ? { username: syncedRec.username } : {}),
+              balance: String(syncedRec.balance ?? "0.00")
+            });
           }
         }
         if (rawUid && rawUsername && !isGenericUid(rawUid) && !isGenericUid(rawUsername)) {
@@ -8159,43 +8302,96 @@ app.post("/api/nexus/launch", async (req, res) => {
       }
 
       const resolved = await resolveNexusUser(userCode);
+
+      // If previous game session didn't emit a clean close, reconcile any un-polled NexusGGR win/loss before starting new session
+      const prevSession = activeTransferSessions.get(userCode);
+      if (prevSession) {
+        const preCheck = await getNexusUserBalance(userCode).catch(() => null);
+        if (preCheck && preCheck.mode === "transfer" && preCheck.validUser && preCheck.balance !== null) {
+          const delta = Number((preCheck.balance - prevSession.lastNexusBal).toFixed(2));
+          if (Math.abs(delta) >= 0.01) {
+            resolved.balance = Math.max(0, Number((resolved.balance + delta).toFixed(2)));
+            updateLocalUserBalance(resolved.uid, resolved.balance, 0, true, "গেম ব্যালেন্স সমন্বয়");
+            saveLocalUserStore(resolved.uid, {
+              ...(resolved.username && !isGenericUid(resolved.username) ? { username: resolved.username } : {}),
+              balance: resolved.balance.toFixed(2),
+              _forceBalance: true,
+              lastNexusTxAt: Date.now()
+            });
+          }
+        }
+      }
+
       let walletMode: "seamless" | "transfer" = "seamless";
       const syncRes = await transferSyncToNexus(userCode, resolved.balance);
       walletMode = syncRes.mode;
+
+      let reservedBalance = 0;
+      let nexusBalance = Number(resolved.balance.toFixed(2));
+      let baselineDebit = 0;
+      let capped = false;
+      let sessionToken = "";
 
       if (walletMode === "transfer") {
         if (!syncRes.depositOk || syncRes.balance === null) {
           throw new Error(syncRes.error || "মূল ব্যালেন্স গেমে ট্রান্সফার করা যায়নি।");
         }
+        const openedAt = Date.now();
+        reservedBalance = Number(syncRes.reservedBalance.toFixed(2));
+        nexusBalance = Number(syncRes.balance.toFixed(2));
+        baselineDebit = syncRes.totalDebit;
+        capped = syncRes.capped;
+        const totalAfterSync = Number((reservedBalance + nexusBalance).toFixed(2));
         activeTransferSessions.set(userCode, {
-          mainBalance: resolved.balance,
-          baselineDebit: syncRes.totalDebit,
-          lastNexusBal: syncRes.balance,
-          openedAt: Date.now()
+          mainBalance: totalAfterSync,
+          reservedBalance,
+          baselineDebit,
+          lastNexusBal: nexusBalance,
+          openedAt
         });
+        saveTransferSessionsToDisk();
+        sessionToken = signTransferSessionToken({
+          u: userCode,
+          r: reservedBalance,
+          b: baselineDebit,
+          o: openedAt
+        });
+      } else {
+        if (activeTransferSessions.delete(userCode)) {
+          saveTransferSessionsToDisk();
+        }
       }
 
       const origin = String(req.headers.origin || "").trim();
       const lobbyUrl = origin && /^https?:\/\//i.test(origin) ? origin : undefined;
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const usdEquivalent = await syncBigBangSandboxWalletFromUser(userCode, resolved.balance, bdtPerUsd, resolved.found);
 
       const result = await launchNexusGame({
         userCode,
         providerCode,
         gameCode,
+        gameId: body.game_id,
         lang: String(body.lang || "en").trim(),
         lobbyUrl
       });
       return {
         ...result,
         user_code: userCode,
-        walletMode,
-        balance: Number(resolved.balance.toFixed(2))
+        walletMode: "seamless",
+        balance: Number(resolved.balance.toFixed(2)),
+        usdBalance: usdEquivalent.toFixed(2),
+        currency: "USD",
+        bdtPerUsd,
+        reservedBalance: 0,
+        capped: false,
+        baselineDebit: 0
       };
     });
 
     return res.json(out);
   } catch (err: any) {
-    console.info("[NexusGGR Launch]:", err?.message);
+    console.info("[BigBang Launch]:", err?.message);
     return res.status(400).json({ success: false, error: err?.message || "Failed to launch game" });
   }
 });
@@ -8205,6 +8401,7 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
     const body = req.body || {};
     const rawUid = String(body.uid || "").trim();
     const rawUsername = String(body.username || "").trim();
+    const providerCode = String(body.provider_code || body.providerCode || "game").trim() || "game";
     const preferredUser = (rawUid && !isGenericUid(rawUid))
       ? rawUid
       : (rawUsername && !isGenericUid(rawUsername) ? rawUsername : "");
@@ -8216,10 +8413,15 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
 
     const out = await withNexusUserLock(userCode, async () => {
       const session = activeTransferSessions.get(userCode);
+      const verifiedToken = verifyTransferSessionToken(String(body.sessionToken || ""), userCode);
       const user = await resolveNexusUser(userCode);
+      const clientExpectedRaw = body.expectedBalance !== undefined && body.expectedBalance !== null && body.expectedBalance !== ""
+        ? Number(String(body.expectedBalance).replace(/[^0-9.-]/g, ""))
+        : NaN;
+      const hasActiveOverlaySession = Boolean(session) || Boolean(verifiedToken) || Number.isFinite(clientExpectedRaw);
 
       // Guard: if there is NO active transfer session, strictly preserve stored main balance!
-      if (!session) {
+      if (!hasActiveOverlaySession) {
         return {
           success: true,
           mode: "idle",
@@ -8228,13 +8430,28 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
         };
       }
 
+      const reservedBalance = session ? session.reservedBalance : (verifiedToken ? verifiedToken.r : 0);
+      const lastNexusBalBeforePull = session
+        ? session.lastNexusBal
+        : Math.max(0, Number((user.balance - reservedBalance).toFixed(2)));
+      const sessionOpenedAt = session
+        ? session.openedAt
+        : (verifiedToken ? verifiedToken.o : (Number(body.openedAt || 0) || 0));
+      const baselineDebit = session
+        ? session.baselineDebit
+        : (verifiedToken ? verifiedToken.b : (Number.isFinite(Number(body.baselineDebit)) ? Number(body.baselineDebit) : 0));
+
       if (isClose) {
-        activeTransferSessions.delete(userCode);
+        if (activeTransferSessions.delete(userCode)) {
+          saveTransferSessionsToDisk();
+        }
       }
 
       const pull = await transferPullFromNexus(userCode, isClose);
       if (pull.mode === "seamless") {
-        activeTransferSessions.delete(userCode);
+        if (activeTransferSessions.delete(userCode)) {
+          saveTransferSessionsToDisk();
+        }
         return { success: true, mode: "seamless", balance: null };
       }
 
@@ -8244,38 +8461,47 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
           success: true,
           mode: "transfer",
           balance: user.balance.toFixed(2),
+          reservedBalance: reservedBalance.toFixed(2),
           serverAuthority: false
         };
       }
 
-      // Guard: never zero out balance or drop unexpectedly if zero bets occurred while funds were expected in NexusGGR
-      if (
-        (pull.balance === 0 && session.lastNexusBal > 0 && pull.totalDebit <= session.baselineDebit) ||
-        (pull.balance < user.balance && pull.totalDebit <= session.baselineDebit && !isClose)
-      ) {
+      const withinInitialSettle = Boolean(sessionOpenedAt && (Date.now() - sessionOpenedAt < 4000));
+
+      // Guard: only ignore a transient 0 during the first 4 seconds right after launch while deposit settles;
+      // after 4s or on game close, always trust NexusGGR's actual remaining balance so bets/losses deduct accurately!
+      if (!isClose && withinInitialSettle && pull.balance === 0 && lastNexusBalBeforePull > 0 && pull.totalDebit <= baselineDebit) {
         return {
           success: true,
           mode: "transfer",
           balance: user.balance.toFixed(2),
+          reservedBalance: reservedBalance.toFixed(2),
           serverAuthority: false
         };
       }
 
-      const newBal = Math.max(0, Number(pull.balance.toFixed(2)));
-      if (!isClose) {
-        session.lastNexusBal = newBal;
+      const nexusBal = Math.max(0, Number(pull.balance.toFixed(2)));
+      const newBal = Math.max(0, Number((reservedBalance + nexusBal).toFixed(2)));
+      if (session && !isClose) {
+        session.lastNexusBal = nexusBal;
+        session.mainBalance = newBal;
+        saveTransferSessionsToDisk();
       }
 
       const changed = Math.abs(newBal - user.balance) >= 0.01;
       if (changed || isClose) {
         const nowIso = new Date().toISOString();
-        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ব্যালেন্স সিঙ্ক (${providerCode || "game"})`);
+        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ব্যালেন্স সিঙ্ক (${providerCode})`);
         saveLocalUserStore(user.uid, {
           ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
           balance: newBal.toFixed(2),
           _forceBalance: true,
           lastNexusTxAt: Date.now()
         });
+        if (user.uid && onlineUsersTracker.has(user.uid)) {
+          const t = onlineUsersTracker.get(user.uid);
+          if (t) t.balance = newBal.toFixed(2);
+        }
 
         if (user.uid && !isGenericUid(user.uid)) {
           safeFirestoreSet("users", user.uid, { balance: newBal.toFixed(2), lastGameActivity: nowIso }).catch(() => {});
@@ -8286,6 +8512,9 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
         success: true,
         mode: "transfer",
         balance: newBal.toFixed(2),
+        nexusBalance: nexusBal.toFixed(2),
+        reservedBalance: reservedBalance.toFixed(2),
+        totalDebit: pull.totalDebit,
         serverAuthority: true
       };
     });
@@ -8423,20 +8652,419 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
   };
 }
 
+function isBigBangBalanceChangeBody(body: any): boolean {
+  if (!body || typeof body !== "object") return false;
+  return Boolean(
+    typeof body.username === "string" &&
+    body.transaction_id !== undefined &&
+    body.amount !== undefined &&
+    typeof body.signature === "string"
+  );
+}
+
 function isNexusSeamlessBody(body: any): boolean {
   if (!body || typeof body !== "object") return false;
+  if (isBigBangBalanceChangeBody(body)) return true;
   const m = String(body.method || "").toLowerCase().trim();
   return m === "user_balance" || m === "get_balance" || m === "balance" || m === "transaction" || m === "bet_win" || m === "bet" || m === "win";
 }
 
+type BigBangSandboxWalletRecord = {
+  usdBalance: number;
+  lastSeededBdt: number;
+  updatedAt: string;
+};
+
+const BIGBANG_WALLETS_FILE = path.join(process.cwd(), "data", "bigbang_sandbox_wallets.json");
+const BIGBANG_TXNS_FILE = path.join(process.cwd(), "data", "bigbang_sandbox_txns.json");
+const bigbangSandboxWallets = new Map<string, BigBangSandboxWalletRecord>();
+const bigbangAppliedTxns = new Map<string, number>();
+const bigbangSeenNonces = new Map<string, number>();
+
+function loadBigBangSandboxState() {
+  try {
+    if (fs.existsSync(BIGBANG_WALLETS_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(BIGBANG_WALLETS_FILE, "utf8"));
+      if (raw && typeof raw === "object") {
+        for (const [k, v] of Object.entries<any>(raw)) {
+          if (v && typeof v === "object" && Number.isFinite(Number(v.usdBalance))) {
+            bigbangSandboxWallets.set(k, {
+              usdBalance: Math.max(0, Number(v.usdBalance)),
+              lastSeededBdt: Math.max(0, Number(v.lastSeededBdt || 0)),
+              updatedAt: String(v.updatedAt || new Date().toISOString())
+            });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[BigBang] Failed reading sandbox wallets:", (err as Error)?.message);
+  }
+  try {
+    if (fs.existsSync(BIGBANG_TXNS_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(BIGBANG_TXNS_FILE, "utf8"));
+      if (raw && typeof raw === "object") {
+        for (const [k, v] of Object.entries<any>(raw)) {
+          if (Number.isFinite(Number(v))) {
+            bigbangAppliedTxns.set(k, Number(v));
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[BigBang] Failed reading sandbox txns:", (err as Error)?.message);
+  }
+}
+
+function saveBigBangSandboxWallets() {
+  try {
+    fs.mkdirSync(path.dirname(BIGBANG_WALLETS_FILE), { recursive: true });
+    const obj: Record<string, BigBangSandboxWalletRecord> = {};
+    for (const [k, v] of bigbangSandboxWallets.entries()) {
+      obj[k] = v;
+    }
+    fs.writeFileSync(BIGBANG_WALLETS_FILE, JSON.stringify(obj, null, 2), "utf8");
+  } catch (err) {
+    console.warn("[BigBang] Failed saving sandbox wallets:", (err as Error)?.message);
+  }
+}
+
+function saveBigBangAppliedTxns() {
+  try {
+    fs.mkdirSync(path.dirname(BIGBANG_TXNS_FILE), { recursive: true });
+    const entries = Array.from(bigbangAppliedTxns.entries()).slice(-5000);
+    const obj: Record<string, number> = {};
+    for (const [k, v] of entries) {
+      obj[k] = v;
+    }
+    fs.writeFileSync(BIGBANG_TXNS_FILE, JSON.stringify(obj, null, 2), "utf8");
+  } catch (err) {
+    console.warn("[BigBang] Failed saving sandbox txns:", (err as Error)?.message);
+  }
+}
+
+loadBigBangSandboxState();
+
+function bdtToUsd(bdt: number, bdtPerUsd: number): number {
+  const safeBdt = Math.max(0, Number(bdt) || 0);
+  return Math.round((safeBdt / Math.max(1, bdtPerUsd)) * 100) / 100;
+}
+
+async function syncBigBangSandboxWalletFromUser(
+  userCode: string,
+  bdtBalance: number,
+  bdtPerUsd: number,
+  found: boolean
+): Promise<number> {
+  const key = String(userCode || "").trim();
+  if (!key) return 0;
+  const freshUsd = bdtToUsd(bdtBalance, bdtPerUsd);
+  const existing = bigbangSandboxWallets.get(key);
+  if (!existing) {
+    if (found || bdtBalance > 0) {
+      bigbangSandboxWallets.set(key, {
+        usdBalance: freshUsd,
+        lastSeededBdt: Number(bdtBalance.toFixed(2)),
+        updatedAt: new Date().toISOString()
+      });
+      saveBigBangSandboxWallets();
+    }
+    return freshUsd;
+  }
+  // Resync only if the website BDT balance changed externally (e.g. deposit/admin update)
+  if (Math.abs(Number(bdtBalance.toFixed(2)) - existing.lastSeededBdt) >= 0.01) {
+    existing.usdBalance = freshUsd;
+    existing.lastSeededBdt = Number(bdtBalance.toFixed(2));
+    existing.updatedAt = new Date().toISOString();
+    bigbangSandboxWallets.set(key, existing);
+    saveBigBangSandboxWallets();
+  }
+  return existing.usdBalance;
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const normA = a.trim().toLowerCase();
+  const normB = b.trim().toLowerCase();
+  if (normA.length !== normB.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(normA, "utf8"), Buffer.from(normB, "utf8"));
+}
+
+function verifyOptionalBigBangHeaders(req: any, apiKey: string, payloadStr: string): { ok: boolean; error?: string } {
+  const xSig = String(req.headers["x-signature"] || "").trim();
+  const xTs = String(req.headers["x-timestamp"] || "").trim();
+  const xNonce = String(req.headers["x-nonce"] || "").trim();
+
+  if (xSig && xTs && xNonce) {
+    const tsNum = Number(xTs);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 60) {
+      return { ok: false, error: "expired signature timestamp" };
+    }
+    const nonceKey = `${xTs}:${xNonce}`;
+    const prevSeen = bigbangSeenNonces.get(nonceKey);
+    if (prevSeen && Date.now() - prevSeen < 65000) {
+      return { ok: false, error: "replayed nonce" };
+    }
+    const expected = crypto.createHmac("sha256", apiKey).update(`${xTs}.${xNonce}.${payloadStr}`).digest("hex");
+    if (!timingSafeHexEqual(expected, xSig)) {
+      return { ok: false, error: "bad header signature" };
+    }
+    bigbangSeenNonces.set(nonceKey, Date.now());
+    if (bigbangSeenNonces.size > 500) {
+      const cutoff = Date.now() - 70000;
+      for (const [k, t] of bigbangSeenNonces.entries()) {
+        if (t < cutoff) bigbangSeenNonces.delete(k);
+      }
+    }
+  }
+  return { ok: true };
+}
+
+async function handleBigBangUserData(req: any, res: any) {
+  try {
+    const username = String(req.query?.username || req.query?.user_token || "").trim();
+    if (!username) {
+      return res.status(400).json({ error: "username is required" });
+    }
+
+    const apiKey = getBigBangApiKey();
+    const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, username);
+    if (!hdrCheck.ok) {
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "user_data",
+        username,
+        authMatched: false,
+        error: hdrCheck.error
+      });
+      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+    }
+
+    const bdtPerUsd = getBigBangBdtPerUsd();
+    const user = await resolveNexusUser(username);
+    const existingWallet = bigbangSandboxWallets.get(username);
+
+    if (!user.found && !existingWallet) {
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "user_data",
+        username,
+        authMatched: true,
+        status: 404,
+        error: "unknown user"
+      });
+      return res.status(404).json({ error: "unknown user" });
+    }
+
+    const usdBal = existingWallet && !user.found
+      ? existingWallet.usdBalance
+      : await syncBigBangSandboxWalletFromUser(username, user.balance, bdtPerUsd, user.found);
+
+    recordNexusCallbackLog({
+      path: req.path,
+      provider: "bigbang",
+      method: "user_data",
+      username,
+      resolvedUid: user.uid,
+      authMatched: true,
+      bdtBalance: user.balance,
+      usdBalance: usdBal,
+      currency: "USD"
+    });
+
+    return res.status(200).json({
+      username,
+      balance: usdBal.toFixed(2),
+      currency: "USD"
+    });
+  } catch (err: any) {
+    console.error("[BigBang user_data Error]:", err?.message);
+    return res.status(500).json({ error: err?.message || "user_data lookup failed" });
+  }
+}
+
+async function handleBigBangBalanceChange(req: any, res: any) {
+  try {
+    const p = req.body || {};
+    const apiKey = getBigBangApiKey();
+
+    if (!isSandboxKey(apiKey)) {
+      return res.status(403).json({ error: "live mode is disabled; sandbox only" });
+    }
+
+    const username = String(p.username ?? "").trim();
+    const amountRaw = p.amount;
+    const game = String(p.game ?? "");
+    const gameCategory = String(p.game_category ?? "");
+    const transactionId = String(p.transaction_id ?? "").trim();
+    const providedSig = String(p.signature ?? "").trim();
+
+    if (!username || !transactionId || amountRaw === undefined || amountRaw === null) {
+      return res.status(400).json({ error: "missing required balance_change fields" });
+    }
+
+    const rawBodyStr = req.rawBody ? Buffer.from(req.rawBody).toString("utf8") : JSON.stringify(p);
+    const xBodySig = String(req.headers["x-body-signature"] || "").trim();
+    if (xBodySig && req.rawBody) {
+      const expectedRawSig = crypto.createHmac("sha256", apiKey).update(req.rawBody).digest("hex");
+      if (!timingSafeHexEqual(expectedRawSig, xBodySig)) {
+        return res.status(401).json({ error: "bad body signature" });
+      }
+    }
+
+    const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, rawBodyStr);
+    if (!hdrCheck.ok) {
+      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+    }
+
+    // Per BigBang docs §3.3: HMAC_SHA256(username + String(amount) + game + game_category + transaction_id, API_KEY)
+    const sigBase = String(p.username) + String(p.amount) + String(p.game ?? "") + String(p.game_category ?? "") + String(p.transaction_id);
+    const expectedSig = crypto.createHmac("sha256", apiKey).update(sigBase).digest("hex");
+    if (!timingSafeHexEqual(expectedSig, providedSig)) {
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "balance_change",
+        username,
+        transactionId,
+        authMatched: false,
+        error: "bad signature"
+      });
+      return res.status(401).json({ error: "bad signature" });
+    }
+
+    // Strictly enforce Sandbox Mode — do not process real-money live callbacks
+    if (p.sandbox !== true) {
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "balance_change",
+        username,
+        transactionId,
+        authMatched: true,
+        rejected: "live_mode_disabled"
+      });
+      return res.status(403).json({ error: "live mode is disabled; sandbox mode only" });
+    }
+
+    // Duplicate transaction_id idempotency (§3.5)
+    if (bigbangAppliedTxns.has(transactionId)) {
+      const prevBal = Number(bigbangAppliedTxns.get(transactionId) || 0);
+      return res.status(200).json({
+        status: "ok",
+        balance: prevBal.toFixed(2),
+        currency: "USD",
+        duplicate: true
+      });
+    }
+
+    const deltaUsd = Number(amountRaw);
+    if (!Number.isFinite(deltaUsd)) {
+      return res.status(400).json({ error: "invalid amount" });
+    }
+
+    const out = await withNexusUserLock(`bb_${username}`, async () => {
+      if (bigbangAppliedTxns.has(transactionId)) {
+        const prevBal = Number(bigbangAppliedTxns.get(transactionId) || 0);
+        return {
+          statusCode: 200,
+          body: { status: "ok", balance: prevBal.toFixed(2), currency: "USD", duplicate: true }
+        };
+      }
+
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const user = await resolveNexusUser(username);
+      let wallet = bigbangSandboxWallets.get(username);
+
+      if (!user.found && !wallet) {
+        return {
+          statusCode: 404,
+          body: { error: "unknown user" }
+        };
+      }
+
+      const currentUsd = wallet && !user.found
+        ? wallet.usdBalance
+        : await syncBigBangSandboxWalletFromUser(username, user.balance, bdtPerUsd, user.found);
+
+      const nextUsd = Math.round((currentUsd + deltaUsd) * 100) / 100;
+      if (nextUsd < 0) {
+        recordNexusCallbackLog({
+          path: req.path,
+          provider: "bigbang",
+          method: "balance_change",
+          username,
+          game,
+          gameCategory,
+          transactionId,
+          deltaUsd,
+          currentUsd,
+          authMatched: true,
+          rejected: "insufficient balance"
+        });
+        return {
+          statusCode: 400,
+          body: { error: "insufficient balance", balance: currentUsd.toFixed(2) }
+        };
+      }
+
+      const updatedWallet: BigBangSandboxWalletRecord = {
+        usdBalance: nextUsd,
+        lastSeededBdt: wallet ? wallet.lastSeededBdt : Number(user.balance.toFixed(2)),
+        updatedAt: new Date().toISOString()
+      };
+      bigbangSandboxWallets.set(username, updatedWallet);
+      saveBigBangSandboxWallets();
+
+      bigbangAppliedTxns.set(transactionId, nextUsd);
+      saveBigBangAppliedTxns();
+
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "balance_change",
+        sandbox: true,
+        type: String(p.type || "round"),
+        roundEnd: Boolean(p.round_end),
+        username,
+        game,
+        gameCategory,
+        transactionId,
+        deltaUsd,
+        usdBalance: nextUsd
+      });
+
+      return {
+        statusCode: 200,
+        body: { status: "ok", balance: nextUsd.toFixed(2), currency: "USD" }
+      };
+    });
+
+    return res.status(out.statusCode).json(out.body);
+  } catch (err: any) {
+    console.error("[BigBang balance_change Error]:", err?.message);
+    return res.status(500).json({ error: err?.message || "balance_change failure" });
+  }
+}
+
 async function handleNexusSeamlessCallback(req: any, res: any) {
   if (req.method === "GET") {
+    if (req.query?.username || req.query?.user_token) {
+      return handleBigBangUserData(req, res);
+    }
     return res.json({
       status: 1,
       code: 7777777,
-      msg: "NexusGGR Seamless Endpoint Ready",
+      msg: "BigBang & Seamless Wallet Endpoint Ready",
       timestamp: new Date().toISOString()
     });
+  }
+
+  if (isBigBangBalanceChangeBody(req.body)) {
+    return handleBigBangBalanceChange(req, res);
   }
 
   try {
@@ -8447,11 +9075,12 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
       return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
     };
     const providedAgentCode = String(body.agent_code || "").trim();
-    const providedToken = String(body.agent_token || req.headers["x-agent-token"] || "").trim();
+    const providedToken = String(body.agent_token || body.token || req.headers["x-agent-token"] || "").trim();
     const providedSecret = String(
       body.agent_secret ||
       body.secret_key ||
       body.agent_secret_key ||
+      body.secret ||
       req.headers["x-agent-secret"] ||
       req.headers["x-secret-key"] ||
       ""
@@ -8466,7 +9095,11 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
         path: req.path,
         method: String(body.method || ""),
         userCode: String(body.user_code || ""),
-        authMatched: false
+        authMatched: false,
+        agentCodeOk,
+        hasTokenProvided: Boolean(providedToken),
+        hasSecretProvided: Boolean(providedSecret),
+        secretConfigured: Boolean(cfg.secretKey)
       });
       return res.status(403).json({ status: 0, code: 7770404, msg: "Invalid agent credentials" });
     }
@@ -8523,7 +9156,6 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
       const providerCode = String(nested?.provider_code ?? nested?.provider ?? body.provider_code ?? "Game").trim();
       const gameCode = String(nested?.game_code ?? nested?.game_id ?? body.game_code ?? "Game").trim();
 
-      // Idempotency guard for retried transaction callbacks
       if (txnId) {
         if (processedNexusTxnIds.has(txnId)) {
           return res.json({
@@ -8564,7 +9196,6 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
         winAmt = rawWin;
       }
 
-      // Insufficient balance check before debiting
       if (refundAmt === 0 && betAmt > user.balance) {
         recordNexusCallbackLog({
           path: req.path,
@@ -8592,10 +9223,9 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
 
       if (txnId) processedNexusTxnIds.add(txnId);
 
-      // Guard: if user record was unreadable (e.g., Firestore quota exceeded & no local cache), never force-write 0.00!
       const canPersistAuthoritative = Boolean(user.found || user.balance > 0 || winAmt > 0);
       if (canPersistAuthoritative) {
-        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ট্রানজ্যাকশন (${providerCode}:${gameCode} বেট:${betAmt} উইন:${winAmt})`);
+        updateLocalUserBalance(user.uid, newBal, 0, true, `গেম ব্যালেন্স আপডেট (${providerCode}:${gameCode} বেট:${betAmt} উইন:${winAmt})`);
         saveLocalUserStore(user.uid, {
           ...(user.username && !isGenericUid(user.username) ? { username: user.username } : {}),
           balance: newBal.toFixed(2),
@@ -8632,7 +9262,7 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
         winAmount: winAmt,
         status: "approved",
         credited: true,
-        description: `NexusGGR ${providerCode} (${gameCode}): Bet ৳${betAmt}, Win ৳${winAmt}`,
+        description: `Game ${providerCode} (${gameCode}): Bet ৳${betAmt}, Win ৳${winAmt}`,
         timestamp: nowIso,
         createdAt: nowIso
       });
@@ -8658,7 +9288,6 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
       });
     }
 
-    // Default fallback for any other seamless checks
     recordNexusCallbackLog({
       path: req.path,
       method,
@@ -8674,7 +9303,7 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
       user_balance: Number(user.balance.toFixed(2))
     });
   } catch (err: any) {
-    console.error("[Nexus Seamless Callback Error]:", err);
+    console.error("[Seamless Callback Error]:", err);
     return res.status(500).json({
       status: 0,
       code: 7770500,
@@ -8683,7 +9312,11 @@ async function handleNexusSeamlessCallback(req: any, res: any) {
   }
 }
 
-// NexusGGR Official Seamless Wallet Site Endpoints (User Balance & Transaction)
+// Official BigBang RGS Seamless Wallet Endpoints (user_data & balance_change)
+app.get("/api/bigbang/user-data", handleBigBangUserData);
+app.post("/api/bigbang/balance-change", handleBigBangBalanceChange);
+
+// Unified Seamless Wallet Callback Routes
 app.all(
   [
     "/api/nexus/callback",

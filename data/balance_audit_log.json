@@ -1,0 +1,46 @@
+[
+  {
+    "id": "bal_1797360955163_y3iao",
+    "uid": "loss_test_u1",
+    "username": "loss_test_u1",
+    "oldBalance": 4,
+    "newBalance": 0,
+    "delta": -4,
+    "reason": "গেম ব্যালেন্স সিঙ্ক (SPRIBE)",
+    "source": "local_balance",
+    "timestamp": "2026-12-15T18:55:55.163Z"
+  },
+  {
+    "id": "bal_1797360954437_b5gre",
+    "uid": "loss_test_u1",
+    "username": "loss_test_u1",
+    "oldBalance": 10,
+    "newBalance": 4,
+    "delta": -6,
+    "reason": "গেম ব্যালেন্স সিঙ্ক (SPRIBE)",
+    "source": "local_balance",
+    "timestamp": "2026-12-15T18:55:54.437Z"
+  },
+  {
+    "id": "bal_1797358734260_tz5tm",
+    "uid": "verify_high_bal_user",
+    "username": "verify_high_bal_user",
+    "oldBalance": 0,
+    "newBalance": 108353.5,
+    "delta": 108353.5,
+    "reason": "ব্যালেন্স আপডেট (game)",
+    "source": "local_balance",
+    "timestamp": "2026-12-15T18:18:54.260Z"
+  },
+  {
+    "id": "bal_1797358469677_chiw1",
+    "uid": "GrZ6724Y4fgsM7iEi1bgECyykGb2",
+    "username": "Suya120",
+    "oldBalance": 108353.5,
+    "newBalance": 1000.5,
+    "delta": -107353,
+    "reason": "ব্যালেন্স আপডেট (game)",
+    "source": "local_balance",
+    "timestamp": "2026-12-15T18:14:29.677Z"
+  }
+]

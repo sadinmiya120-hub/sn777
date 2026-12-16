@@ -670,9 +670,12 @@ if (fs.existsSync("cf_worker_entry.js")) {
         if (k) buildEnv[k] = v;
       }
     }
-    const nexusApiUrl = (buildEnv.NEXUSGGR_API_URL || process.env.NEXUSGGR_API_URL || "https://api.nexusggr.dev").trim();
-    const nexusAgentCode = (buildEnv.NEXUSGGR_AGENT_CODE || process.env.NEXUSGGR_AGENT_CODE || "test_demo").trim();
+    const nexusApiUrl = (buildEnv.NEXUSGGR_API_URL || process.env.NEXUSGGR_API_URL || "https://api.bigbangcasino.bet/api/v1").trim();
+    const nexusAgentCode = (buildEnv.NEXUSGGR_AGENT_CODE || process.env.NEXUSGGR_AGENT_CODE || "bigbang").trim();
     const nexusAgentToken = (buildEnv.NEXUSGGR_AGENT_TOKEN || process.env.NEXUSGGR_AGENT_TOKEN || "").trim();
+    const nexusSecretKey = (buildEnv.NEXUSGGR_SECRET_KEY || process.env.NEXUSGGR_SECRET_KEY || "").trim();
+    const bigbangApiKey = (buildEnv.BIGBANG_API_KEY || process.env.BIGBANG_API_KEY || nexusAgentToken || nexusSecretKey || "").trim();
+    const bigbangBdtPerUsd = (buildEnv.BIGBANG_BDT_PER_USD || process.env.BIGBANG_BDT_PER_USD || "120").trim();
 
     esbuild.buildSync({
       entryPoints: ["cf_worker_entry.js"],
@@ -684,7 +687,10 @@ if (fs.existsSync("cf_worker_entry.js")) {
       define: {
         __CF_NEXUS_API_URL__: JSON.stringify(nexusApiUrl),
         __CF_NEXUS_AGENT_CODE__: JSON.stringify(nexusAgentCode),
-        __CF_NEXUS_AGENT_TOKEN__: JSON.stringify(nexusAgentToken)
+        __CF_NEXUS_AGENT_TOKEN__: JSON.stringify(nexusAgentToken),
+        __CF_NEXUS_SECRET_KEY__: JSON.stringify(nexusSecretKey),
+        __CF_BIGBANG_API_KEY__: JSON.stringify(bigbangApiKey),
+        __CF_BIGBANG_BDT_PER_USD__: JSON.stringify(bigbangBdtPerUsd)
       }
     });
     console.log("[Build] Cloudflare Pages worker generated at dist/_worker.js");
