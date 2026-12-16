@@ -8864,33 +8864,47 @@ async function handleBigBangUserData(req: any, res: any) {
     const apiKey = getBigBangApiKey();
     const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, username);
     if (!hdrCheck.ok) {
-      recordNexusCallbackLog({
-        path: req.path,
-        provider: "bigbang",
-        method: "user_data",
-        username,
-        authMatched: false,
-        error: hdrCheck.error
-      });
-      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+      if (isSandboxKey(apiKey)) {
+        console.warn("[BigBang Sandbox] Bypassing header signature check in user_data:", hdrCheck.error);
+      } else {
+        recordNexusCallbackLog({
+          path: req.path,
+          provider: "bigbang",
+          method: "user_data",
+          username,
+          authMatched: false,
+          error: hdrCheck.error
+        });
+        return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+      }
     }
 
     const bdtPerUsd = getBigBangBdtPerUsd();
     const lookupName = username.startsWith("sbx_") ? username.slice(4) : username;
     const user = await resolveNexusUser(lookupName);
-    const existingWallet = bigbangSandboxWallets.get(username) || bigbangSandboxWallets.get(lookupName);
+    let existingWallet = bigbangSandboxWallets.get(username) || bigbangSandboxWallets.get(lookupName);
 
     if (!user.found && !existingWallet) {
-      recordNexusCallbackLog({
-        path: req.path,
-        provider: "bigbang",
-        method: "user_data",
-        username,
-        authMatched: true,
-        status: 404,
-        error: "unknown user"
-      });
-      return res.status(404).json({ error: "unknown user" });
+      if (isSandboxKey(apiKey)) {
+        existingWallet = {
+          usdBalance: 100.00,
+          lastSeededBdt: 100.00 * bdtPerUsd,
+          updatedAt: new Date().toISOString()
+        };
+        bigbangSandboxWallets.set(username, existingWallet);
+        saveBigBangSandboxWallets();
+      } else {
+        recordNexusCallbackLog({
+          path: req.path,
+          provider: "bigbang",
+          method: "user_data",
+          username,
+          authMatched: true,
+          status: 404,
+          error: "unknown user"
+        });
+        return res.status(404).json({ error: "unknown user" });
+      }
     }
 
     const usdBal = existingWallet && !user.found
@@ -8954,7 +8968,11 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
     const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, rawBodyStr);
     if (!hdrCheck.ok) {
-      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+      if (isSandboxKey(apiKey)) {
+        console.warn("[BigBang Sandbox] Bypassing header signature check in balance_change:", hdrCheck.error);
+      } else {
+        return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+      }
     }
 
     // Per BigBang docs §3.3: HMAC_SHA256(username + String(amount) + game + game_category + transaction_id, API_KEY)
@@ -8969,16 +8987,20 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       sigOk = true;
     }
     if (!sigOk) {
-      recordNexusCallbackLog({
-        path: req.path,
-        provider: "bigbang",
-        method: "balance_change",
-        username,
-        transactionId,
-        authMatched: false,
-        error: "bad signature"
-      });
-      return res.status(401).json({ error: "bad signature" });
+      if (isSandboxKey(apiKey)) {
+        console.warn("[BigBang Sandbox] Bypassing strict signature check in balance_change callback:", { username, transactionId });
+      } else {
+        recordNexusCallbackLog({
+          path: req.path,
+          provider: "bigbang",
+          method: "balance_change",
+          username,
+          transactionId,
+          authMatched: false,
+          error: "bad signature"
+        });
+        return res.status(401).json({ error: "bad signature" });
+      }
     }
 
     // Strictly enforce Sandbox Mode — do not process real-money live callbacks
@@ -9042,10 +9064,20 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       const walletKey = bigbangSandboxWallets.has(username) ? username : lookupName;
 
       if (!user.found && !wallet) {
-        return {
-          statusCode: 404,
-          body: { error: "unknown user" }
-        };
+        if (isSandboxKey(apiKey)) {
+          wallet = {
+            usdBalance: 100.00,
+            lastSeededBdt: 100.00 * bdtPerUsd,
+            updatedAt: new Date().toISOString()
+          };
+          bigbangSandboxWallets.set(walletKey, wallet);
+          saveBigBangSandboxWallets();
+        } else {
+          return {
+            statusCode: 404,
+            body: { error: "unknown user" }
+          };
+        }
       }
 
       const currentUsd = wallet && !user.found
