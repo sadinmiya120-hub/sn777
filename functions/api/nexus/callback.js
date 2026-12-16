@@ -214,13 +214,9 @@ export async function onRequestUserBalance(context) {
       const usdNum = kvUsd !== null && Number.isFinite(Number(kvUsd)) ? Number(kvUsd) : null;
       const bdtNum = kvBdt !== null && Number.isFinite(Number(kvBdt)) ? Number(kvBdt) : null;
 
-      if (bdtNum !== null || usdNum !== null) {
-        usdBal = usdNum;
-        if (bdtNum !== null) {
-          bal = bdtNum;
-        } else if (usdNum !== null) {
-          bal = Math.max(0, Math.round((usdNum * bdtPerUsd) * 100) / 100);
-        }
+      if (usdNum !== null || bdtNum !== null) {
+        usdBal = usdNum !== null ? usdNum : (bdtNum !== null ? Math.round((bdtNum / bdtPerUsd) * 100) / 100 : null);
+        bal = usdBal !== null ? Math.max(0, Math.round((usdBal * bdtPerUsd) * 100) / 100) : bdtNum;
         lastNexusTxAt = tsNum || isolateTxTimestamps.get(userCode) || 0;
         break;
       }

@@ -7861,12 +7861,26 @@ app.get("/api/user-balance", async (req, res) => {
     } catch {}
   }
   if (bal === null && !rec) return res.json({ success: true, balance: null, known: false });
+  const bdtPerUsd = getBigBangBdtPerUsd();
+  const lookupNames = [uid, uname, strippedCode, `sn_${uid}`, `sn_${strippedCode}`].filter(Boolean);
+  let activeUsdWallet: any = null;
+  for (const k of lookupNames) {
+    if (bigbangSandboxWallets.has(k)) {
+      activeUsdWallet = bigbangSandboxWallets.get(k);
+      break;
+    }
+  }
+  const derivedUsdBal = activeUsdWallet ? Number(activeUsdWallet.usdBalance) : null;
+  const derivedBdtBal = derivedUsdBal !== null ? Math.round((derivedUsdBal * bdtPerUsd) * 100) / 100 : null;
+
   const recBal = parseBalNum(rec?.balance);
   const nexusTxTs = Number(rec?.lastNexusTxAt || 0);
-  const serverAuthority = Boolean(nexusTxTs && (Date.now() - nexusTxTs < 300000));
-  const resolvedBal = (serverAuthority && recBal !== null)
-    ? recBal
-    : (bal !== null ? bal : (recBal ?? 0));
+  const serverAuthority = Boolean((derivedUsdBal !== null) || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
+  const resolvedBal = derivedBdtBal !== null
+    ? derivedBdtBal
+    : ((serverAuthority && recBal !== null)
+      ? recBal
+      : (bal !== null ? bal : (recBal ?? 0)));
   return res.json({
     success: true,
     balance: resolvedBal.toFixed(2),

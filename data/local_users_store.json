@@ -381,7 +381,6 @@
     "totalReferrals": 293,
     "lastGameActivity": "2026-12-13T04:25:05.336Z",
     "inviteCode": "sn_HS9UWMU",
-    "deviceInfo": "Android Device",
     "bankAccounts": [
       {
         "id": "acc_1797336173292",
@@ -395,15 +394,16 @@
       }
     ],
     "lastIp": "103.87.250.215",
-    "balance": "108593.50",
     "referralEarnings": 28090,
-    "deviceId": "sn_krb821c8c_1797410442397",
-    "lastActiveTime": 1797414140469,
+    "updatedAt": "2026-12-16T11:15:34.491Z",
+    "deviceInfo": "Android Device",
+    "balance": "108593.50",
+    "lastActiveTime": 1797419616738,
     "lastActive": {
-      "_seconds": 1797414142,
-      "_nanoseconds": 125000000
+      "_seconds": 1797419618,
+      "_nanoseconds": 416000000
     },
-    "updatedAt": "2026-12-16T09:47:39.419Z",
+    "deviceId": "sn_wkw8mje7u_1796451687950",
     "lastNexusTxAt": 1797360065864
   },
   "grz6724y4fgsm7iei1bgecyykgb2": {
@@ -616,7 +616,6 @@
     "totalReferrals": 293,
     "lastGameActivity": "2026-12-13T04:25:05.336Z",
     "inviteCode": "sn_HS9UWMU",
-    "deviceInfo": "Android Device",
     "bankAccounts": [
       {
         "id": "acc_1797336173292",
@@ -630,15 +629,16 @@
       }
     ],
     "lastIp": "103.87.250.215",
-    "balance": "108593.50",
     "referralEarnings": 28090,
-    "deviceId": "sn_krb821c8c_1797410442397",
-    "lastActiveTime": 1797414140469,
+    "updatedAt": "2026-12-16T11:15:34.491Z",
+    "deviceInfo": "Android Device",
+    "balance": "108593.50",
+    "lastActiveTime": 1797419616738,
     "lastActive": {
-      "_seconds": 1797414142,
-      "_nanoseconds": 125000000
+      "_seconds": 1797419618,
+      "_nanoseconds": 416000000
     },
-    "updatedAt": "2026-12-16T09:47:39.419Z",
+    "deviceId": "sn_wkw8mje7u_1796451687950",
     "lastNexusTxAt": 1797360065864
   },
   "CxnBwacerMhELVaOS53jGeOz2Mm2": {
@@ -66655,5 +66655,12 @@
     "uid": "diag_user_1",
     "id": "diag_user_1",
     "updatedAt": "2026-12-16T09:47:45.299Z"
+  },
+  "balance_sync_test_99": {
+    "username": "balance_sync_test_99",
+    "balance": "1000.00",
+    "uid": "balance_sync_test_99",
+    "id": "balance_sync_test_99",
+    "updatedAt": "2026-12-16T11:18:24.034Z"
   }
 }

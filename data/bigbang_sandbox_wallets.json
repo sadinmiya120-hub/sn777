@@ -1,1 +1,7 @@
-{}
+{
+  "sn_balance_sync_test_99": {
+    "usdBalance": 8.33,
+    "lastSeededBdt": 1000,
+    "updatedAt": "2026-12-16T11:18:24.072Z"
+  }
+}
