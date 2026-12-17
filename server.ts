@@ -7999,7 +7999,7 @@ app.get("/api/user-balance", async (req, res) => {
 
   const recBal = parseBalNum(rec?.balance);
   const nexusTxTs = Math.max(Number(rec?.lastNexusTxAt || 0), fsActivityMs, bbUpdatedMs);
-  const serverAuthority = Boolean((derivedUsdBal !== null) || fsWasNewer || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
+  const serverAuthority = Boolean((derivedUsdBal !== null) || fsWasNewer || (Date.now() < firestoreQuotaExceededUntil) || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
   const resolvedBal = derivedBdtBal !== null
     ? derivedBdtBal
     : ((serverAuthority && recBal !== null)

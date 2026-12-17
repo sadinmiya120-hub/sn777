@@ -8119,7 +8119,7 @@ function SnNexusGameOverlay(){
       }catch(e){}
     };
     poll();
-    const t=setInterval(poll,2000);
+    const t=setInterval(poll,4000);
     return ()=>{stopped=!0;clearInterval(t);window.removeEventListener("pagehide",onLeave)};
   },[state.open,state.loading,state.walletMode,state.userCode,state.baselineDebit,state.sessionToken,getMeta]);
   if(!state.open||!state.game)return null;
