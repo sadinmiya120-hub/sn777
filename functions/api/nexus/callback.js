@@ -44,6 +44,79 @@ async function recordLogKv(env, entry) {
   }
 }
 
+const FS_PROJECT_ID = "xbet-mobcash";
+const FS_API_KEY = "AIzaSyAnjT1kOKf0WioVow4gQv63KUjIycn2FWI";
+const FS_CUSTOM_DB_ID = "ai-studio-sn777site-c8c0dbda-551f-4b00-a0b0-12cb12672e48";
+const FS_DEFAULT_DB_ID = "(default)";
+
+const isolateFsReadCache = new Map();
+
+function cleanFirestoreDocId(uidOrUsername) {
+  return String(uidOrUsername || "").replace(/^sbx_/, "").replace(/^sn_/, "").trim();
+}
+
+export async function patchFirestoreUserBalance(uidOrUsername, bdtBalance) {
+  if (!uidOrUsername) return;
+  const cleanId = cleanFirestoreDocId(uidOrUsername);
+  if (!cleanId || cleanId === "demo_player_sn777") return;
+  const numBal = Math.max(0, Number(bdtBalance) || 0);
+  const balStr = numBal.toFixed(2);
+  const nowIso = new Date().toISOString();
+
+  isolateFsReadCache.set(cleanId, { balance: numBal, ts: Date.now() });
+
+  const dbs = [FS_DEFAULT_DB_ID, FS_CUSTOM_DB_ID];
+  await Promise.all(dbs.map(async (dbId) => {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${FS_PROJECT_ID}/databases/${dbId}/documents/users/${cleanId}?key=${FS_API_KEY}&updateMask.fieldPaths=balance&updateMask.fieldPaths=lastGameActivity&updateMask.fieldPaths=updatedAt`;
+      await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fields: {
+            balance: { stringValue: balStr },
+            lastGameActivity: { stringValue: nowIso },
+            updatedAt: { stringValue: nowIso }
+          }
+        })
+      });
+    } catch (_) {}
+  }));
+}
+
+export async function getFirestoreUserBalance(uidOrUsername, bypassCache = false) {
+  if (!uidOrUsername) return null;
+  const cleanId = cleanFirestoreDocId(uidOrUsername);
+  if (!cleanId || cleanId === "demo_player_sn777") return null;
+
+  if (!bypassCache) {
+    const cached = isolateFsReadCache.get(cleanId);
+    if (cached && Date.now() - cached.ts < 3500) {
+      return cached.balance;
+    }
+  }
+
+  const dbs = [FS_DEFAULT_DB_ID, FS_CUSTOM_DB_ID];
+  for (const dbId of dbs) {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${FS_PROJECT_ID}/databases/${dbId}/documents/users/${cleanId}?key=${FS_API_KEY}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const rawBal = data.fields?.balance?.stringValue ?? data.fields?.balance?.integerValue ?? data.fields?.balance?.doubleValue;
+        if (rawBal !== undefined && rawBal !== null) {
+          const num = parseFloat(String(rawBal).replace(/,/g, ""));
+          if (Number.isFinite(num)) {
+            isolateFsReadCache.set(cleanId, { balance: num, ts: Date.now() });
+            return num;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function timingSafeStrEqual(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   let diff = 0;
@@ -172,21 +245,23 @@ export async function onRequestCallbackCheck(context) {
 
 function buildUserCodeCandidates(url) {
   const out = [];
-  const addCode = (rawVal, alreadyPrefixed = false) => {
-    const v = String(rawVal || "").trim();
-    if (!v) return;
-    if (alreadyPrefixed || v.startsWith("sn_") || v === "demo_player_sn777") {
-      if (!out.includes(v)) out.push(v);
-      return;
+  const add = (v) => {
+    const s = String(v || "").trim();
+    if (!s) return;
+    if (!out.includes(s)) out.push(s);
+    if (s.startsWith("sn_")) {
+      const stripped = s.slice(3);
+      if (stripped && !out.includes(stripped)) out.push(stripped);
+    } else {
+      const clean = s.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+      const prefixed = `sn_${clean}`.slice(0, 64);
+      if (!out.includes(prefixed)) out.push(prefixed);
+      if (clean && !out.includes(clean)) out.push(clean);
     }
-    const clean = v.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
-    if (!clean) return;
-    const code = `sn_${clean}`.slice(0, 64);
-    if (!out.includes(code)) out.push(code);
   };
-  addCode(url.searchParams.get("user_code"), true);
-  addCode(url.searchParams.get("uid"), false);
-  addCode(url.searchParams.get("username"), false);
+  add(url.searchParams.get("user_code"));
+  add(url.searchParams.get("uid"));
+  add(url.searchParams.get("username"));
   return out;
 }
 
@@ -199,12 +274,13 @@ export async function onRequestUserBalance(context) {
   }
 
   const bdtPerUsd = resolveBdtPerUsd(env);
+  const forceFresh = url.searchParams.get("fresh") === "1";
   let bal = null;
   let usdBal = null;
   let lastNexusTxAt = 0;
 
-  for (const userCode of candidates) {
-    if (env && env.NEXUS_KV) {
+  if (env && env.NEXUS_KV) {
+    for (const userCode of candidates) {
       const [kvBdt, kvUsd, kvTs] = await Promise.all([
         env.NEXUS_KV.get(`bal:${userCode}`).catch(() => null),
         env.NEXUS_KV.get(`bb_usd:${userCode}`).catch(() => null),
@@ -220,13 +296,50 @@ export async function onRequestUserBalance(context) {
         lastNexusTxAt = tsNum || isolateTxTimestamps.get(userCode) || 0;
         break;
       }
-    } else if (isolateBalances.has(userCode) || isolateUsdWallets.has(userCode)) {
-      usdBal = isolateUsdWallets.has(userCode) ? isolateUsdWallets.get(userCode) : null;
-      bal = isolateBalances.has(userCode)
-        ? isolateBalances.get(userCode)
-        : Math.max(0, Math.round((usdBal * bdtPerUsd) * 100) / 100);
-      lastNexusTxAt = isolateTxTimestamps.get(userCode) || 0;
-      break;
+    }
+  }
+
+  // Without KV, Cloudflare isolates don't share memory — check if THIS isolate processed a very recent BigBang tx, otherwise read Firestore first!
+  if (bal === null && !forceFresh) {
+    for (const userCode of candidates) {
+      const isoTs = isolateTxTimestamps.get(userCode) || 0;
+      if (isoTs > 0 && Date.now() - isoTs < 3000 && (isolateBalances.has(userCode) || isolateUsdWallets.has(userCode))) {
+        usdBal = isolateUsdWallets.has(userCode) ? isolateUsdWallets.get(userCode) : null;
+        bal = isolateBalances.has(userCode)
+          ? isolateBalances.get(userCode)
+          : Math.max(0, Math.round((usdBal * bdtPerUsd) * 100) / 100);
+        lastNexusTxAt = isoTs;
+        break;
+      }
+    }
+  }
+
+  // Query Firestore directly (authoritative cross-isolate source of truth)
+  if (bal === null) {
+    for (const c of candidates) {
+      const cleanId = cleanFirestoreDocId(c);
+      if (!cleanId || cleanId === "demo_player_sn777") continue;
+      const fsBal = await getFirestoreUserBalance(cleanId, forceFresh);
+      if (fsBal !== null && Number.isFinite(fsBal)) {
+        bal = fsBal;
+        usdBal = Math.round((fsBal / bdtPerUsd) * 100) / 100;
+        lastNexusTxAt = isolateTxTimestamps.get(c) || Date.now();
+        break;
+      }
+    }
+  }
+
+  // Final fallback to isolate memory if Firestore read failed/throttled
+  if (bal === null) {
+    for (const userCode of candidates) {
+      if (isolateBalances.has(userCode) || isolateUsdWallets.has(userCode)) {
+        usdBal = isolateUsdWallets.has(userCode) ? isolateUsdWallets.get(userCode) : null;
+        bal = isolateBalances.has(userCode)
+          ? isolateBalances.get(userCode)
+          : Math.max(0, Math.round((usdBal * bdtPerUsd) * 100) / 100);
+        lastNexusTxAt = isolateTxTimestamps.get(userCode) || 0;
+        break;
+      }
     }
   }
 
@@ -301,22 +414,49 @@ export async function onRequestSyncBalance(context) {
       if (source === "game" && existingKvBal !== null) {
         return jsonRes({ success: true, synced: false, preserved: true, balance: Number(existingKvBal).toFixed(2) });
       }
-      if (recentTxTs > 0 && (Date.now() - recentTxTs < 60000) && existingKvBal !== null) {
+      if (recentTxTs > 0 && (Date.now() - recentTxTs < 300000) && existingKvBal !== null) {
         return jsonRes({ success: true, synced: false, preserved: true, balance: Number(existingKvBal).toFixed(2) });
+      }
+      // Also check Firestore before accepting a blind client "firestore"/"profile" balance in a fresh isolate
+      const fsLatest = await getFirestoreUserBalance(cleanUser, true);
+      if (fsLatest !== null && Number.isFinite(fsLatest) && Math.abs(fsLatest - parsedBal) >= 0.01) {
+        return jsonRes({ success: true, synced: false, preserved: true, balance: Number(fsLatest).toFixed(2) });
       }
     }
 
     const balNum = Number(parsedBal.toFixed(2));
     const bdtPerUsd = resolveBdtPerUsd(env);
-    const usdBal = Math.round((balNum / bdtPerUsd) * 100) / 100;
+    const usdBal = Number.isFinite(Number(body.usdBalance)) ? Number(Number(body.usdBalance).toFixed(2)) : Math.round((balNum / bdtPerUsd) * 100) / 100;
     isolateBalances.set(userCode, balNum);
     isolateUsdWallets.set(userCode, usdBal);
+    isolateFsReadCache.set(cleanUser, { balance: balNum, ts: Date.now() });
+    if (source === "bigbang" || source === "vip" || source === "streak" || source === "promo" || source === "admin") {
+      isolateTxTimestamps.set(userCode, Date.now());
+    }
     if (env && env.NEXUS_KV) {
-      await Promise.all([
+      const puts = [
         env.NEXUS_KV.put(`bal:${userCode}`, balNum.toFixed(2)),
         env.NEXUS_KV.put(`bb_usd:${userCode}`, usdBal.toFixed(2)),
         env.NEXUS_KV.put(`bb_client_bal:${userCode}`, balNum.toFixed(2))
-      ]).catch(() => {});
+      ];
+      if (source === "bigbang" || source === "vip" || source === "streak" || source === "promo" || source === "admin") {
+        puts.push(env.NEXUS_KV.put(`bb_tx_ts:${userCode}`, String(Date.now()), { expirationTtl: 86400 }));
+      }
+      await Promise.all(puts).catch(() => {});
+    }
+    const waitUntil = (context && typeof context.waitUntil === "function")
+      ? context.waitUntil.bind(context)
+      : (context && context.ctx && typeof context.ctx.waitUntil === "function")
+        ? context.ctx.waitUntil.bind(context.ctx)
+        : null;
+    if (source === "vip" || source === "streak" || source === "promo" || source === "admin") {
+      const mirrorUrl = "https://sn777-site-864935185164.us-west1.run.app/api/sync-balance";
+      const mirrorTask = fetch(mirrorUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }).catch(() => {});
+      if (waitUntil) waitUntil(mirrorTask);
     }
     return jsonRes({ success: true, synced: true, balance: balNum.toFixed(2), usdBalance: usdBal.toFixed(2) });
   } catch (err) {
@@ -360,8 +500,8 @@ export async function onRequestBigBangUserData(context) {
   const lookupCandidates = altUsername !== username ? [username, altUsername] : [username];
   let usdBal = null;
 
-  for (const keyName of lookupCandidates) {
-    if (env && env.NEXUS_KV) {
+  if (env && env.NEXUS_KV) {
+    for (const keyName of lookupCandidates) {
       const kvUsd = await env.NEXUS_KV.get(`bb_usd:${keyName}`).catch(() => null);
       if (kvUsd !== null && Number.isFinite(Number(kvUsd))) {
         usdBal = Number(kvUsd);
@@ -373,19 +513,43 @@ export async function onRequestBigBangUserData(context) {
         break;
       }
     }
-    if (isolateUsdWallets.has(keyName)) {
-      usdBal = isolateUsdWallets.get(keyName);
-      break;
-    }
-    if (isolateBalances.has(keyName)) {
-      usdBal = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
-      break;
+  }
+
+  // Prefer Firestore over stale isolate memory so deposits/losses from other isolates are always reflected
+  if (usdBal === null) {
+    for (const k of lookupCandidates) {
+      const fsBal = await getFirestoreUserBalance(k, true);
+      if (fsBal !== null && Number.isFinite(fsBal)) {
+        usdBal = Math.round((fsBal / bdtPerUsd) * 100) / 100;
+        isolateUsdWallets.set(k, usdBal);
+        isolateBalances.set(k, fsBal);
+        break;
+      }
     }
   }
 
   if (usdBal === null) {
-    await recordLogKv(env, { provider: "bigbang", method: "user_data", username, status: 404, error: "unknown user" });
-    return jsonRes({ error: "unknown user" }, 404);
+    for (const keyName of lookupCandidates) {
+      if (isolateUsdWallets.has(keyName)) {
+        usdBal = isolateUsdWallets.get(keyName);
+        break;
+      }
+      if (isolateBalances.has(keyName)) {
+        usdBal = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
+        break;
+      }
+    }
+  }
+
+  if (usdBal === null) {
+    if (apiKey && apiKey.startsWith("ek_test_")) {
+      usdBal = 100.00;
+      isolateUsdWallets.set(username, 100.00);
+      isolateBalances.set(username, 100.00 * bdtPerUsd);
+    } else {
+      await recordLogKv(env, { provider: "bigbang", method: "user_data", username, status: 404, error: "unknown user" });
+      return jsonRes({ error: "unknown user" }, 404);
+    }
   }
 
   const fixedUsd = Number(usdBal).toFixed(2);
@@ -532,8 +696,9 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
   const lookupCandidates = altUsername !== username ? [username, altUsername] : [username];
   let matchedKey = username;
   let currentUsd = null;
-  for (const keyName of lookupCandidates) {
-    if (env && env.NEXUS_KV) {
+
+  if (env && env.NEXUS_KV) {
+    for (const keyName of lookupCandidates) {
       const [kvUsd, kvBdt] = await Promise.all([
         env.NEXUS_KV.get(`bb_usd:${keyName}`).catch(() => null),
         env.NEXUS_KV.get(`bal:${keyName}`).catch(() => null)
@@ -549,15 +714,52 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
         break;
       }
     }
-    if (isolateUsdWallets.has(keyName)) {
-      currentUsd = isolateUsdWallets.get(keyName);
-      matchedKey = keyName;
-      break;
+  }
+
+  if (currentUsd === null) {
+    for (const keyName of lookupCandidates) {
+      const isoTs = isolateTxTimestamps.get(keyName) || 0;
+      if (isoTs > 0 && Date.now() - isoTs < 15000) {
+        if (isolateUsdWallets.has(keyName)) {
+          currentUsd = isolateUsdWallets.get(keyName);
+          matchedKey = keyName;
+          break;
+        }
+        if (isolateBalances.has(keyName)) {
+          currentUsd = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
+          matchedKey = keyName;
+          break;
+        }
+      }
     }
-    if (isolateBalances.has(keyName)) {
-      currentUsd = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
-      matchedKey = keyName;
-      break;
+  }
+
+  // Always check Firestore before falling back to stale isolate memory or sandbox 100 USD default
+  if (currentUsd === null) {
+    for (const keyName of lookupCandidates) {
+      const fsBal = await getFirestoreUserBalance(keyName, true);
+      if (fsBal !== null && Number.isFinite(fsBal)) {
+        currentUsd = Math.round((fsBal / bdtPerUsd) * 100) / 100;
+        matchedKey = keyName;
+        isolateUsdWallets.set(keyName, currentUsd);
+        isolateBalances.set(keyName, fsBal);
+        break;
+      }
+    }
+  }
+
+  if (currentUsd === null) {
+    for (const keyName of lookupCandidates) {
+      if (isolateUsdWallets.has(keyName)) {
+        currentUsd = isolateUsdWallets.get(keyName);
+        matchedKey = keyName;
+        break;
+      }
+      if (isolateBalances.has(keyName)) {
+        currentUsd = Math.round((isolateBalances.get(keyName) / bdtPerUsd) * 100) / 100;
+        matchedKey = keyName;
+        break;
+      }
     }
   }
 
@@ -607,6 +809,33 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
       );
     }
     await Promise.all(kvWrites).catch(() => {});
+  }
+
+  // Persist directly to Firestore (both default and custom DBs) so refreshes/logins never revert the balance
+  const rawKey = cleanFirestoreDocId(canonicalKey);
+  await patchFirestoreUserBalance(rawKey, nextBdt).catch(() => {});
+
+  // Also mirror updated balance to the Cloud Run backend so /api/login-user & /api/lookup-user stay synced
+  const waitUntil = (context && typeof context.waitUntil === "function")
+    ? context.waitUntil.bind(context)
+    : (context && context.ctx && typeof context.ctx.waitUntil === "function")
+      ? context.ctx.waitUntil.bind(context.ctx)
+      : null;
+  if (rawKey && rawKey !== "demo_player_sn777") {
+    const syncUrl = (backendUrl || "https://sn777-site-864935185164.us-west1.run.app") + "/api/sync-balance";
+    const syncTask = fetch(syncUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        uid: rawKey,
+        username: canonicalKey,
+        balance: nextBdt.toFixed(2),
+        usdBalance: nextUsd.toFixed(2),
+        source: "bigbang",
+        skipFirestore: true
+      })
+    }).catch(() => {});
+    if (waitUntil) waitUntil(syncTask);
   }
 
   await recordLogKv(env, {

@@ -807,6 +807,23 @@ function saveLocalUserStore(uid: string, profile: any) {
           store[k] = { ...v, ...updated, balance: safeBalance };
         }
       }
+      const trackByUid = onlineUsersTracker.get(uid) || onlineUsersTracker.get(uidLower);
+      if (trackByUid) {
+        trackByUid.balance = safeBalance;
+        onlineUsersTracker.set(uid, trackByUid);
+      } else if (unameLower) {
+        for (const [tk, tv] of onlineUsersTracker.entries()) {
+          if (tv?.username && String(tv.username).toLowerCase() === unameLower) {
+            tv.balance = safeBalance;
+            onlineUsersTracker.set(tk, tv);
+          }
+        }
+      }
+      for (const cu of cachedUsersList) {
+        if (cu.id === uid || cu.uid === uid || (unameLower && cu.username && String(cu.username).toLowerCase() === unameLower)) {
+          cu.balance = safeBalance;
+        }
+      }
     }
     fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
   } catch (e) {
@@ -828,7 +845,7 @@ function getLocalUserBalanceExact(uidOrUsername: string): number | null {
     }
   }
   const userBal = parseBalNum(user?.balance);
-  if (user && userBal !== null && Number(user.lastNexusTxAt || 0) > 0) {
+  if (user && userBal !== null && (Number(user.lastNexusTxAt || 0) > 0 || Boolean(user.updatedAt))) {
     return userBal;
   }
   const track = onlineUsersTracker.get(uidOrUsername) || Array.from(onlineUsersTracker.values()).find(t => t.username && t.username.toLowerCase() === key);
@@ -836,7 +853,8 @@ function getLocalUserBalanceExact(uidOrUsername: string): number | null {
   const cached = cachedUsersList.find(u => u.id === uidOrUsername || u.uid === uidOrUsername || (u.username && u.username.toLowerCase() === key));
   const cachedBal = parseBalNum(cached?.balance);
 
-  const candidates = [userBal, trackBal, cachedBal].filter((n): n is number => n !== null);
+  if (user && userBal !== null) return userBal;
+  const candidates = [trackBal, cachedBal].filter((n): n is number => n !== null);
   if (candidates.length === 0) return null;
   return Math.max(...candidates);
 }
@@ -1886,7 +1904,7 @@ app.post("/api/login-user", async (req, res) => {
       } catch {}
     }
 
-    // 3. Query Firestore only if needed and quota circuit breaker is clear
+    // 3. Query Firestore if needed or reconcile latest Firestore balance on login
     if ((!userData || !uid) && Date.now() >= firestoreQuotaExceededUntil) {
       try {
         const queries = [
@@ -1907,14 +1925,56 @@ app.post("/api/login-user", async (req, res) => {
           markFirestoreQuotaBlocked(fsErr);
         }
       }
-    } else if (uid && Date.now() >= firestoreQuotaExceededUntil && (!userData || userData.balance === undefined)) {
+    } else if (uid && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
       try {
-        const docSnap = await db.collection("users").doc(uid).get();
-        if (docSnap.exists) {
-          userData = { ...(userData || {}), ...docSnap.data(), uid, balanceUnavailable: false };
+        const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
+        if (fsDoc) {
+          const fsBalNum = parseBalNum(fsDoc.balance);
+          const fsActivityMs = Math.max(
+            Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
+            Date.parse(String(fsDoc.updatedAt || "")) || 0
+          );
+          const localTxMs = Number(userData?.lastNexusTxAt || 0);
+          if (fsBalNum !== null && (!userData || userData.balance === undefined || localTxMs === 0 || fsActivityMs >= localTxMs)) {
+            userData = {
+              ...(userData || {}),
+              ...fsDoc,
+              uid,
+              balance: fsBalNum.toFixed(2),
+              balanceUnavailable: false,
+              ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {})
+            };
+          } else if (!userData) {
+            userData = { ...fsDoc, uid, balanceUnavailable: false };
+          }
+        } else if (!userData || userData.balance === undefined) {
+          const docSnap = await db.collection("users").doc(uid).get();
+          if (docSnap.exists) {
+            userData = { ...(userData || {}), ...docSnap.data(), uid, balanceUnavailable: false };
+          }
         }
       } catch (fsErr: any) {
         if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
+      }
+    }
+
+    // Check BigBang in-memory sandbox wallet if it holds a fresher post-game balance
+    if (uid && userData) {
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const bbKeys = [uid, `sn_${uid}`, String(userData.username || "").trim(), `sn_${String(userData.username || "").trim()}`].filter(Boolean);
+      for (const bk of bbKeys) {
+        const w = bigbangSandboxWallets.get(bk);
+        if (w) {
+          const wTs = Date.parse(String(w.updatedAt || "")) || 0;
+          const curTxTs = Number(userData.lastNexusTxAt || 0);
+          if (wTs > curTxTs) {
+            const derivedBdt = Math.max(0, Math.round((Number(w.usdBalance) * bdtPerUsd) * 100) / 100);
+            userData.balance = derivedBdt.toFixed(2);
+            userData.balanceUnavailable = false;
+            userData.lastNexusTxAt = wTs;
+          }
+          break;
+        }
       }
     }
 
@@ -1927,12 +1987,13 @@ app.post("/api/login-user", async (req, res) => {
       return res.status(400).json({ success: false, error: "এই নামে আপনার কোন ইউজার অ্যাকাউন্ট নেই" });
     }
 
-    // Save to local users store & push live presence immediately on login
+    // Save to local users store & push live presence immediately on login (forceBalance preserves decreased balances)
     const nowLoginMs = Date.now();
     if (userData && userData.balance !== undefined) {
       saveLocalUserStore(uid, {
         ...userData,
         uid,
+        _forceBalance: true,
         isOnline: true,
         lastActiveTime: nowLoginMs
       });
@@ -1949,7 +2010,12 @@ app.post("/api/login-user", async (req, res) => {
     onlineUsersTracker.set(uid, loginPresence);
     const cachedIdxLogin = cachedUsersList.findIndex(u => u.id === uid || u.uid === uid);
     if (cachedIdxLogin >= 0) {
-      cachedUsersList[cachedIdxLogin] = { ...cachedUsersList[cachedIdxLogin], isOnline: true, lastActiveTime: nowLoginMs };
+      cachedUsersList[cachedIdxLogin] = {
+        ...cachedUsersList[cachedIdxLogin],
+        ...(userData.balance !== undefined ? { balance: String(userData.balance) } : {}),
+        isOnline: true,
+        lastActiveTime: nowLoginMs
+      };
     } else {
       cachedUsersList.unshift({ id: uid, uid, ...userData, isOnline: true, lastActiveTime: nowLoginMs });
     }
@@ -3108,7 +3174,8 @@ app.post("/api/user-presence", async (req, res) => {
 
     const storePre = getLocalUsersStore();
     const exPre = storePre[uid] || storePre[uid.toLowerCase()] || {};
-    const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 120000));
+    const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 300000));
+    const canSeedBalFromPresence = parsedBal !== null && !nexusLockActive && exPre?.balance === undefined;
 
     const existing = onlineUsersTracker.get(uid) || { uid, username: resolvedUsername || exPre?.username || "User", lastActiveTime: 0, isOnline: false };
     const nextRecord: UserPresenceRecord = {
@@ -3120,7 +3187,7 @@ app.post("/api/user-presence", async (req, res) => {
       ...(deviceId ? { deviceId } : {}),
       ...(deviceInfo ? { deviceInfo } : {}),
       ...(phone ? { phone } : {}),
-      ...(!nexusLockActive && parsedBal !== null ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
+      ...(canSeedBalFromPresence ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
     };
     onlineUsersTracker.set(uid, nextRecord);
 
@@ -3135,7 +3202,7 @@ app.post("/api/user-presence", async (req, res) => {
       };
     }
 
-    if (parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exPre?.balance === undefined)) {
+    if (canSeedBalFromPresence) {
       updateLocalUserBalance(uid, parsedBal, 0, false);
     }
     if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode || deviceInfo || deviceId) {
@@ -3151,7 +3218,7 @@ app.post("/api/user-presence", async (req, res) => {
         ...(deviceInfo ? { deviceInfo: String(deviceInfo).trim() } : {}),
         ...(parentId && !exLocal.parentId ? { parentId: String(parentId).trim() } : {}),
         ...(rewardTier !== undefined ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
-        ...(parsedBal !== null && !nexusLockActive && (parsedBal > 0 || exLocal.balance === undefined) ? { balance: parsedBal.toFixed(2) } : {}),
+        ...(canSeedBalFromPresence ? { balance: parsedBal.toFixed(2) } : {}),
         ...(mergedEarn > 0 ? { referralEarnings: mergedEarn } : {}),
         ...(mergedRefs > 0 ? { totalReferrals: mergedRefs } : {})
       });
@@ -3185,7 +3252,7 @@ app.post("/api/user-presence", async (req, res) => {
 // Sync live user balance & profile rewards (game, VIP convert, daily streak, promo, profile) into server local store + Firestore queue
 app.post("/api/sync-balance", async (req, res) => {
   try {
-    const { uid, username, phone, balance, source, points, dailyStreak, promoRedeemed, voucherRedeemed, voucherVipRedeemed, password } = req.body || {};
+    const { uid, username, phone, balance, usdBalance, source, skipFirestore, points, dailyStreak, promoRedeemed, voucherRedeemed, voucherVipRedeemed, password } = req.body || {};
     const cleanUid = String(uid || "").trim();
     if (!cleanUid || isGenericUid(cleanUid)) {
       return res.status(400).json({ success: false, error: "Invalid uid" });
@@ -3198,11 +3265,11 @@ app.post("/api/sync-balance", async (req, res) => {
     const storeNow = getLocalUsersStore();
     const prevRec = storeNow[cleanUid] || storeNow[cleanUid.toLowerCase()] || (username ? storeNow[String(username).toLowerCase()] : null);
     const prevNexusTs = Number(prevRec?.lastNexusTxAt || 0);
-    const hasRecentServerGameTx = Boolean(prevNexusTs && (Date.now() - prevNexusTs < 60000));
+    const hasRecentServerGameTx = Boolean(prevNexusTs && (Date.now() - prevNexusTs < 300000));
     const prevLocalBal = getLocalUserBalanceExact(cleanUid);
 
     // Never let stale client "game" / "firestore" / "profile" echoes overwrite a recent BigBang/Nexus server transaction
-    if ((source === "game" || source === "firestore" || source === "profile") && hasRecentServerGameTx && prevLocalBal !== null) {
+    if (source !== "bigbang" && (source === "game" || source === "firestore" || source === "profile") && hasRecentServerGameTx && prevLocalBal !== null) {
       return res.json({
         success: true,
         uid: cleanUid,
@@ -3211,9 +3278,9 @@ app.post("/api/sync-balance", async (req, res) => {
       });
     }
 
-    // Guard: profile syncs must never zero out an existing positive local balance
+    // Guard: profile syncs must never zero out an existing positive local balance (BigBang callbacks can reach 0)
     const isUnsafeZeroProfileDrop = (numBal === 0 && prevLocalBal !== null && prevLocalBal > 0 && (!source || source === "profile"));
-    const forceSet = !isUnsafeZeroProfileDrop && (source === "game" || source === "firestore" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
+    const forceSet = !isUnsafeZeroProfileDrop && (source === "bigbang" || source === "game" || source === "firestore" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
     const safeTargetBal = isUnsafeZeroProfileDrop ? prevLocalBal! : numBal;
     const auditNote = source && source !== "profile" ? `ব্যালেন্স আপডেট (${source})` : undefined;
     const updated = updateLocalUserBalance(cleanUid, safeTargetBal, 0, forceSet, auditNote);
@@ -3236,12 +3303,32 @@ app.post("/api/sync-balance", async (req, res) => {
       });
     }
 
-    if (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo" || source === "game") {
-      safeFirestoreSet("users", cleanUid, {
+    if (source === "bigbang") {
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const usdVal = Number.isFinite(Number(usdBalance)) ? Number(Number(usdBalance).toFixed(2)) : bdtToUsd(safeTargetBal, bdtPerUsd);
+      const bbRecord: BigBangSandboxWalletRecord = {
+        usdBalance: usdVal,
+        lastSeededBdt: Number(safeTargetBal.toFixed(2)),
+        updatedAt: new Date().toISOString()
+      };
+      const bbKeys = [cleanUid, `sn_${cleanUid}`, username ? String(username).trim() : "", username ? `sn_${String(username).trim()}` : ""].filter(Boolean);
+      for (const bk of bbKeys) {
+        bigbangSandboxWallets.set(bk, bbRecord);
+      }
+      saveBigBangSandboxWallets();
+    }
+
+    if (!skipFirestore && (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo" || source === "game" || source === "bigbang")) {
+      const fsPayload: Record<string, any> = {
         balance: updated?.balance || safeTargetBal.toFixed(2),
         ...extraFields,
-        updatedAt: new Date().toISOString()
-      }).catch(() => {});
+        updatedAt: new Date().toISOString(),
+        ...(source === "bigbang" ? { lastGameActivity: new Date().toISOString() } : {})
+      };
+      safeFirestoreSet("users", cleanUid, fsPayload).catch(() => {});
+      if (source === "bigbang") {
+        firestoreRestPatch("users", cleanUid, { balance: fsPayload.balance, lastGameActivity: fsPayload.lastGameActivity, updatedAt: fsPayload.updatedAt }, DEFAULT_FS_DB_ID).catch(() => {});
+      }
     }
 
     return res.json({
@@ -4588,6 +4675,31 @@ app.get("/api/lookup-user", async (req, res) => {
         userUid = String(v.uid || v.id || "");
         break;
       }
+    }
+
+    // Reconcile local match against authoritative (default) Firestore so stale local balances never overwrite post-game losses
+    if (userData && userUid && !isGenericUid(userUid) && Date.now() >= firestoreQuotaExceededUntil) {
+      try {
+        const fsDoc = await firestoreRestGet("users", userUid, DEFAULT_FS_DB_ID);
+        if (fsDoc) {
+          const fsBalNum = parseBalNum(fsDoc.balance);
+          const fsActivityMs = Math.max(
+            Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
+            Date.parse(String(fsDoc.updatedAt || "")) || 0
+          );
+          const localTxMs = Number(userData.lastNexusTxAt || 0);
+          if (fsBalNum !== null && (localTxMs === 0 || fsActivityMs >= localTxMs)) {
+            userData = {
+              ...userData,
+              ...fsDoc,
+              uid: userUid,
+              balance: fsBalNum.toFixed(2),
+              ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {})
+            };
+            saveLocalUserStore(userUid, { ...userData, _forceBalance: true });
+          }
+        }
+      } catch {}
     }
 
     // 1. Try direct doc(uid) in Firestore (only if quota allows)
@@ -7841,21 +7953,31 @@ app.get("/api/user-balance", async (req, res) => {
   const strippedCode = rawUserCode.startsWith("sn_") ? rawUserCode.slice(3) : rawUserCode;
   const uid = String(req.query.uid || req.query.username || strippedCode || "").trim();
   const uname = String(req.query.username || "").trim().toLowerCase();
+  const wantFresh = req.query.fresh === "1" || req.query.fresh === "true";
   if (!uid) return res.json({ success: true, balance: null, known: false });
   let bal = getLocalUserBalanceExact(uid)
     ?? (uname ? getLocalUserBalanceExact(uname) : null)
     ?? (strippedCode ? getLocalUserBalanceExact(strippedCode) : null);
   const store = getLocalUsersStore();
   let rec = store[uid] || (uname ? store[uname] : null) || (strippedCode ? store[strippedCode] : null) || null;
-  if (bal === null && !rec && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
+  let fsActivityMs = 0;
+  let fsWasNewer = false;
+
+  if ((wantFresh || (bal === null && !rec)) && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
     try {
       const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
       if (fsDoc) {
         const fsBal = parseBalNum(fsDoc.balance);
-        if (fsBal !== null) {
+        fsActivityMs = Math.max(
+          Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
+          Date.parse(String(fsDoc.updatedAt || "")) || 0
+        );
+        const localTxTs = Number(rec?.lastNexusTxAt || 0);
+        if (fsBal !== null && (!rec || bal === null || localTxTs === 0 || fsActivityMs >= localTxTs)) {
           bal = fsBal;
-          rec = fsDoc;
-          mirrorUsersArrayToLocal([{ ...fsDoc, id: uid, uid }]);
+          rec = { ...(rec || {}), ...fsDoc, id: uid, uid, balance: fsBal.toFixed(2), ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {}) };
+          fsWasNewer = Boolean(fsDoc.lastGameActivity) || (fsActivityMs > 0 && fsActivityMs >= localTxTs);
+          saveLocalUserStore(uid, { ...rec, _forceBalance: true });
         }
       }
     } catch {}
@@ -7870,12 +7992,14 @@ app.get("/api/user-balance", async (req, res) => {
       break;
     }
   }
-  const derivedUsdBal = activeUsdWallet ? Number(activeUsdWallet.usdBalance) : null;
+  const bbUpdatedMs = activeUsdWallet ? (Date.parse(String(activeUsdWallet.updatedAt || "")) || 0) : 0;
+  const useBbWallet = Boolean(activeUsdWallet && (!fsWasNewer || bbUpdatedMs >= fsActivityMs));
+  const derivedUsdBal = useBbWallet ? Number(activeUsdWallet.usdBalance) : null;
   const derivedBdtBal = derivedUsdBal !== null ? Math.round((derivedUsdBal * bdtPerUsd) * 100) / 100 : null;
 
   const recBal = parseBalNum(rec?.balance);
-  const nexusTxTs = Number(rec?.lastNexusTxAt || 0);
-  const serverAuthority = Boolean((derivedUsdBal !== null) || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
+  const nexusTxTs = Math.max(Number(rec?.lastNexusTxAt || 0), fsActivityMs, bbUpdatedMs);
+  const serverAuthority = Boolean((derivedUsdBal !== null) || fsWasNewer || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
   const resolvedBal = derivedBdtBal !== null
     ? derivedBdtBal
     : ((serverAuthority && recBal !== null)
@@ -8314,11 +8438,6 @@ app.post("/api/nexus/launch", async (req, res) => {
             ...(rawUsername && !isGenericUid(rawUsername) ? { username: rawUsername } : {}),
             balance: clientBal.toFixed(2)
           });
-        } else if (clientBal !== null && !hasRecentServerTx && ex) {
-          const curServerBal = parseBalNum(ex.balance) ?? 0;
-          if (clientBal > curServerBal) {
-            updateLocalUserBalance(storeKey, clientBal, 0, false);
-          }
         }
         if (cleanKey && cleanKey !== storeKey) {
           const syncedRec = getLocalUsersStore()[storeKey];
@@ -8567,6 +8686,7 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
   let balance = 0;
   let found = false;
   let hasAuthoritativeNexusTx = false;
+  let localBestTxTs = 0;
 
   // 1. Check local users store (exact key, lowercase, and field scan)
   const store = getLocalUsersStore();
@@ -8580,12 +8700,17 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
       if (u.uid && !isGenericUid(u.uid)) foundUid = u.uid;
       if (u.username && !isGenericUid(u.username)) foundUsername = u.username;
       const b = parseBalNum(u.balance);
-      if (u.lastNexusTxAt && (Date.now() - Number(u.lastNexusTxAt) < 300000) && b !== null) {
+      const txTs = Number(u.lastNexusTxAt || 0);
+      if (txTs && (Date.now() - txTs < 300000) && b !== null) {
         balance = b;
+        localBestTxTs = txTs;
         hasAuthoritativeNexusTx = true;
         break;
       }
-      if (b !== null && b > balance) balance = b;
+      if (b !== null && (!hasAuthoritativeNexusTx && txTs >= localBestTxTs)) {
+        balance = b;
+        localBestTxTs = txTs;
+      }
     }
   }
   if (!foundUid || !hasAuthoritativeNexusTx) {
@@ -8600,17 +8725,22 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
         if (v.uid && !isGenericUid(v.uid)) foundUid = v.uid;
         if (v.username && !isGenericUid(v.username)) foundUsername = v.username;
         const b = parseBalNum(v.balance);
-        if (v.lastNexusTxAt && (Date.now() - Number(v.lastNexusTxAt) < 300000) && b !== null) {
+        const txTs = Number(v.lastNexusTxAt || 0);
+        if (txTs && (Date.now() - txTs < 300000) && b !== null) {
           balance = b;
+          localBestTxTs = txTs;
           hasAuthoritativeNexusTx = true;
           break;
         }
-        if (b !== null && b > balance) balance = b;
+        if (b !== null && txTs >= localBestTxTs) {
+          balance = b;
+          localBestTxTs = txTs;
+        }
       }
     }
   }
 
-  // 2. Check Firestore via REST API first (reliable without Admin IAM), then Admin SDK if needed
+  // 2. Check Firestore via REST API first (reliable without Admin IAM), using timestamp reconciliation so lower post-loss balances win
   const fsTargetId = foundUid || clean;
   if (!hasAuthoritativeNexusTx && fsTargetId && !isGenericUid(fsTargetId)) {
     try {
@@ -8623,7 +8753,15 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
             foundUsername = String(fsDocDefault.username);
           }
           const b = parseBalNum(fsDocDefault.balance);
-          if (b !== null) balance = Math.max(balance, b);
+          const fsActivityMs = Math.max(
+            Date.parse(String(fsDocDefault.lastGameActivity || "")) || 0,
+            Date.parse(String(fsDocDefault.updatedAt || "")) || 0
+          );
+          if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+            balance = b;
+            localBestTxTs = Math.max(localBestTxTs, fsActivityMs);
+            updateLocalUserBalance(foundUid, balance, 0, true);
+          }
         } else if (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID) {
           const fsDocCustom = await firestoreRestGet("users", fsTargetId, CUSTOM_FS_DB_ID);
           if (fsDocCustom) {
@@ -8633,7 +8771,15 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
               foundUsername = String(fsDocCustom.username);
             }
             const b = parseBalNum(fsDocCustom.balance);
-            if (b !== null) balance = Math.max(balance, b);
+            const fsActivityMs = Math.max(
+              Date.parse(String(fsDocCustom.lastGameActivity || "")) || 0,
+              Date.parse(String(fsDocCustom.updatedAt || "")) || 0
+            );
+            if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+              balance = b;
+              localBestTxTs = Math.max(localBestTxTs, fsActivityMs);
+              updateLocalUserBalance(foundUid, balance, 0, true);
+            }
           }
         }
       }
@@ -8656,7 +8802,13 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
               foundUid = docSnap.id;
               foundUsername = d?.username || foundUsername;
               const b = parseBalNum(d?.balance);
-              if (b !== null) balance = Math.max(balance, b);
+              const fsActivityMs = Math.max(
+                Date.parse(String(d?.lastGameActivity || "")) || 0,
+                Date.parse(String(d?.updatedAt || "")) || 0
+              );
+              if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+                balance = b;
+              }
             }
           }
           if (!foundUid || balance === 0) {
@@ -8667,7 +8819,13 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
               found = true;
               foundUid = docSnap.id;
               const b = parseBalNum(d?.balance);
-              if (b !== null) balance = Math.max(balance, b);
+              const fsActivityMs = Math.max(
+                Date.parse(String(d?.lastGameActivity || "")) || 0,
+                Date.parse(String(d?.updatedAt || "")) || 0
+              );
+              if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+                balance = b;
+              }
             }
           }
         }
@@ -9134,11 +9292,21 @@ async function handleBigBangBalanceChange(req: any, res: any) {
           const tracker = onlineUsersTracker.get(targetUid);
           if (tracker) tracker.balance = nextBdt.toFixed(2);
         }
-        if (user.uid && !isGenericUid(user.uid)) {
+        if (targetUid && !isGenericUid(targetUid)) {
+          safeFirestoreSet("users", targetUid, {
+            balance: nextBdt.toFixed(2),
+            lastGameActivity: nowIso
+          }).catch(() => {});
+          firestoreRestPatch("users", targetUid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, DEFAULT_FS_DB_ID).catch(() => {});
+          firestoreRestPatch("users", targetUid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, CUSTOM_FS_DB_ID).catch(() => {});
+        }
+        if (user.uid && user.uid !== targetUid && !isGenericUid(user.uid)) {
           safeFirestoreSet("users", user.uid, {
             balance: nextBdt.toFixed(2),
             lastGameActivity: nowIso
           }).catch(() => {});
+          firestoreRestPatch("users", user.uid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, DEFAULT_FS_DB_ID).catch(() => {});
+          firestoreRestPatch("users", user.uid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, CUSTOM_FS_DB_ID).catch(() => {});
         }
       }
 

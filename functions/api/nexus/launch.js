@@ -1,4 +1,4 @@
-import { setIsolatePlayerBalance } from "./callback.js";
+import { setIsolatePlayerBalance, getFirestoreUserBalance } from "./callback.js";
 
 const BIGBANG_LAUNCH_URL = "https://api.bigbangcasino.bet/api/v1/games/launch";
 
@@ -98,8 +98,16 @@ export async function onRequestPost(context) {
 
     const rawBalStr = String(body.balance ?? body.client_balance ?? "").replace(/[^0-9.-]/g, "").trim();
     const parsedBal = rawBalStr !== "" ? Number(rawBalStr) : NaN;
-    const targetBdt = Number.isFinite(parsedBal) && parsedBal >= 0 ? Number(parsedBal.toFixed(2)) : null;
+    let targetBdt = Number.isFinite(parsedBal) && parsedBal >= 0 ? Number(parsedBal.toFixed(2)) : null;
     const bdtPerUsd = resolveBdtPerUsd(env);
+
+    // Look up authoritative balance from Firestore so stale client caches never overwrite
+    try {
+      const fsBal = await getFirestoreUserBalance(cleanUser, true);
+      if (fsBal !== null && Number.isFinite(fsBal)) {
+        targetBdt = fsBal;
+      }
+    } catch (_) {}
 
     let effectiveBdt = targetBdt;
     let effectiveUsd = targetBdt !== null ? (Math.round((targetBdt / bdtPerUsd) * 100) / 100) : null;
