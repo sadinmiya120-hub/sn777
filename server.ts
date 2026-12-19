@@ -512,7 +512,7 @@ function getCustomFirestoreDb() {
   }
 }
 
-async function firestoreRestPatch(collectionPath: string, docId: string, fields: Record<string, any>, targetDbId?: string): Promise<boolean> {
+async function firestoreRestPatch(collectionPath: string, docId: string, fields: Record<string, any>, targetDbId?: string, authToken?: string): Promise<boolean> {
   if (Date.now() < firestoreQuotaExceededUntil) return false;
   try {
     const dbId = targetDbId || TARGET_FIRESTORE_DATABASE_ID || DEFAULT_FS_DB_ID;
@@ -538,9 +538,13 @@ async function firestoreRestPatch(collectionPath: string, docId: string, fields:
     }
 
     const patchUrl = `${url}&${updateMask.join("&")}`;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (authToken && String(authToken).trim()) {
+      headers["Authorization"] = `Bearer ${String(authToken).trim()}`;
+    }
     const res = await fetch(patchUrl, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ fields: firestoreFields }),
       signal: AbortSignal.timeout(4000)
     });
@@ -555,12 +559,16 @@ async function firestoreRestPatch(collectionPath: string, docId: string, fields:
   }
 }
 
-async function firestoreRestGet(collectionPath: string, docId: string, targetDbId?: string): Promise<Record<string, any> | null> {
+async function firestoreRestGet(collectionPath: string, docId: string, targetDbId?: string, authToken?: string): Promise<Record<string, any> | null> {
   if (Date.now() < firestoreQuotaExceededUntil) return null;
   try {
     const dbId = targetDbId || TARGET_FIRESTORE_DATABASE_ID || DEFAULT_FS_DB_ID;
     const url = `https://firestore.googleapis.com/v1/projects/${FS_PROJECT_ID}/databases/${dbId}/documents/${collectionPath}/${docId}?key=${FS_API_KEY}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const headers: Record<string, string> = {};
+    if (authToken && String(authToken).trim()) {
+      headers["Authorization"] = `Bearer ${String(authToken).trim()}`;
+    }
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
     if (res.status === 429) {
       markFirestoreQuotaBlocked({ status: 429 });
       return null;
@@ -1111,12 +1119,13 @@ function
         }
       }
 
+      const isWithdrawRec = existing.type === "withdraw" || tx.type === "withdraw" || Boolean(existing.withdrawNo || tx.withdrawNo);
       list[idx] = {
         ...existing,
         ...tx,
         transactionId: finalTxId,
         trxSubmitted: Boolean(tx.trxSubmitted || existing.trxSubmitted || (finalTxId && !String(finalTxId).startsWith("ORD") && String(finalTxId).length >= 6)),
-        status: isApproved ? "approved" : (isRejected ? "cancelled" : (tx.status || existing.status || "pending")),
+        status: isApproved ? "approved" : (isRejected ? (isWithdrawRec ? "rejected" : "cancelled") : (tx.status || existing.status || "pending")),
         credited: isApproved ? true : (tx.credited || existing.credited || false),
         createdAt: existing.createdAt || tx.createdAt || existing.timestamp || tx.timestamp,
         timestamp: existing.timestamp || tx.timestamp || existing.createdAt || tx.createdAt,
@@ -1415,7 +1424,7 @@ app.get("/api/admin/all-withdrawals", async (req, res) => {
           ...existing,
           ...item,
           id: key,
-          status: isApproved ? "approved" : (isRejected ? "cancelled" : (item.status || existing.status || "pending"))
+          status: isApproved ? "approved" : (isRejected ? "rejected" : (item.status || existing.status || "pending"))
         });
       }
     }
@@ -3345,6 +3354,8 @@ app.post("/api/sync-balance", async (req, res) => {
 app.post("/api/user-withdraw", async (req, res) => {
   try {
     const { uid, username, amount, method, bankName, accountHolder, accountNumber, phone, serialNo, fallbackBalance, fallbackTotalDeposited, fallbackApprovedCount, fallbackWithdrawEnabled } = req.body || {};
+    const authHeader = String(req.headers.authorization || "");
+    const authToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
     const cleanUid = String(uid || "").trim();
     const wthAmt = Number(amount || 0);
     if (!cleanUid || isGenericUid(cleanUid)) {
@@ -3367,20 +3378,25 @@ app.post("/api/user-withdraw", async (req, res) => {
 
     const db = getFirestoreDb();
     let fsUserData: any = null;
-    if (db && Date.now() >= firestoreQuotaExceededUntil) {
+    if (Date.now() >= firestoreQuotaExceededUntil) {
       try {
-        const wSnap = await Promise.race([
-          db.collection("withdrawals").where("uid", "==", cleanUid).where("status", "==", "pending").limit(1).get(),
-          new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-        ]);
-        if (wSnap && !wSnap.empty) {
-          return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
+        if (db) {
+          const wSnap = await Promise.race([
+            db.collection("withdrawals").where("uid", "==", cleanUid).where("status", "==", "pending").limit(1).get(),
+            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+          ]).catch(() => null);
+          if (wSnap && !wSnap.empty) {
+            return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
+          }
+          const uSnap = await Promise.race([
+            db.collection("users").doc(cleanUid).get(),
+            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+          ]).catch(() => null);
+          if (uSnap && uSnap.exists) fsUserData = uSnap.data();
         }
-        const uSnap = await Promise.race([
-          db.collection("users").doc(cleanUid).get(),
-          new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-        ]);
-        if (uSnap && uSnap.exists) fsUserData = uSnap.data();
+        if (!fsUserData) {
+          fsUserData = await firestoreRestGet("users", cleanUid, DEFAULT_FS_DB_ID, authToken).catch(() => null);
+        }
       } catch (e: any) {
         if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
       }
@@ -3388,14 +3404,43 @@ app.post("/api/user-withdraw", async (req, res) => {
 
     // 2. Resolve authoritative user balance & deposit qualification
     const localStore = getLocalUsersStore();
-    const localUser = localStore[cleanUid] || (username ? localStore[String(username).toLowerCase()] : null) || null;
+    const cleanUnameLower = username ? String(username).trim().toLowerCase() : "";
+    const localUser = localStore[cleanUid] || (cleanUnameLower ? localStore[cleanUnameLower] : null) || null;
     const stats = recalculateUserDepositStats(cleanUid);
-    const localBal = getLocalUserBalanceExact(cleanUid);
+    const localBal = getLocalUserBalanceExact(cleanUid) ?? (cleanUnameLower ? getLocalUserBalanceExact(cleanUnameLower) : null);
     const fsBal = fsUserData ? parseBalNum(fsUserData.balance) : null;
     const clientBal = parseBalNum(fallbackBalance);
 
-    const authoritativeKnown = (fsBal !== null) || (localBal !== null);
-    const curBal = fsBal !== null ? Math.max(fsBal, localBal ?? 0) : (localBal !== null ? localBal : (clientBal ?? 0));
+    const bdtPerUsd = getBigBangBdtPerUsd();
+    const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
+    const bbLookupKeys = [cleanUid, `sn_${cleanUid}`, resolvedUser, `sn_${resolvedUser}`].filter(Boolean);
+    let bbBal: number | null = null;
+    let bbTs = 0;
+    for (const bk of bbLookupKeys) {
+      const w = bigbangSandboxWallets.get(bk);
+      if (w && Number.isFinite(Number(w.usdBalance))) {
+        const bbMatchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsd)) < 0.005;
+        bbBal = bbMatchesSeed ? Number(w.lastSeededBdt) : Math.round(Number(w.usdBalance) * bdtPerUsd * 100) / 100;
+        bbTs = Date.parse(String(w.updatedAt || "")) || 0;
+        break;
+      }
+    }
+    const localTxTs = Number(localUser?.lastNexusTxAt || 0);
+    const fsTs = fsUserData ? Math.max(Date.parse(String(fsUserData.lastGameActivity || "")) || 0, Date.parse(String(fsUserData.updatedAt || "")) || 0) : 0;
+
+    const authoritativeKnown = (fsBal !== null) || (localBal !== null) || (bbBal !== null);
+    let curBal = 0;
+    if (bbBal !== null && bbTs > localTxTs + 50 && bbTs >= fsTs) {
+      curBal = bbBal;
+    } else if (fsBal !== null && (localBal === null || fsTs > localTxTs)) {
+      curBal = Math.max(fsBal, localBal ?? 0);
+    } else if (localBal !== null) {
+      curBal = localBal;
+    } else if (fsBal !== null) {
+      curBal = fsBal;
+    } else {
+      curBal = clientBal ?? 0;
+    }
 
     const totalDep = Math.max(stats.totalDeposited, Number(fsUserData?.totalDeposited || 0), Number(localUser?.totalDeposited || 0), Number(fallbackTotalDeposited || 0));
     const appCount = Math.max(stats.approvedDepositsCount, Number(fsUserData?.approvedDepositsCount || 0), Number(localUser?.approvedDepositsCount || 0), Number(fallbackApprovedCount || 0));
@@ -3414,25 +3459,54 @@ app.post("/api/user-withdraw", async (req, res) => {
     const wthId = `withdraw_${Date.now()}`;
     const resolvedSerial = Number(serialNo || 100);
     const cleanMethod = String(bankName || method || "Nagad");
-    const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
+
+    updateLocalUserBalance(cleanUid, newBalStr, 0, true, `উইথড্র রিকোয়েস্ট -৳${wthAmt} (${wthId})`);
+    saveLocalUserStore(cleanUid, {
+      username: resolvedUser,
+      balance: newBalStr,
+      userBalance: newBalStr,
+      mainBalance: newBalStr,
+      _forceBalance: true,
+      lastNexusTxAt: Date.now(),
+      updatedAt: nowIso,
+      withdrawEnabled: true
+    });
+
+    // Keep active BigBang sandbox wallets aligned with post-withdraw balance
+    let bbUpdated = false;
+    const nextBbUsd = bdtToUsd(newBalNum, bdtPerUsd);
+    for (const bk of bbLookupKeys) {
+      if (bigbangSandboxWallets.has(bk)) {
+        bigbangSandboxWallets.set(bk, {
+          usdBalance: nextBbUsd,
+          lastSeededBdt: newBalNum,
+          updatedAt: nowIso
+        });
+        bbUpdated = true;
+      }
+    }
+    if (bbUpdated) saveBigBangSandboxWallets();
+
+    const cachedU = cachedUsersList.find((u: any) => u.id === cleanUid || u.uid === cleanUid);
+    if (cachedU) {
+      cachedU.balance = newBalStr;
+      cachedU.userBalance = newBalStr;
+      cachedU.mainBalance = newBalStr;
+      cachedU.updatedAt = nowIso;
+    }
+    const trackedU = onlineUsersTracker.get(cleanUid);
+    if (trackedU) {
+      trackedU.balance = newBalStr;
+      onlineUsersTracker.set(cleanUid, trackedU);
+    }
 
     if (authoritativeKnown) {
-      updateLocalUserBalance(cleanUid, newBalStr, 0, true, `উইথড্র রিকোয়েস্ট -৳${wthAmt}`);
-      saveLocalUserStore(cleanUid, {
-        username: resolvedUser,
-        balance: newBalStr,
-        _forceBalance: true,
-        withdrawEnabled: true
-      });
-      await safeFirestoreSet("users", cleanUid, { balance: newBalStr, updatedAt: nowIso });
+      await Promise.allSettled([
+        safeFirestoreSet("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }),
+        firestoreRestPatch("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }, DEFAULT_FS_DB_ID, authToken),
+        CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }, CUSTOM_FS_DB_ID, authToken) : Promise.resolve(false)
+      ]);
     } else {
-      // Firestore couldn't be read & local store didn't have historical balance -> queue negative delta safely
-      saveLocalUserStore(cleanUid, {
-        username: resolvedUser,
-        balance: newBalStr,
-        _forceBalance: true,
-        withdrawEnabled: true
-      });
       await safeFirestoreSet("users", cleanUid, { __deltaBalance: -wthAmt, updatedAt: nowIso });
     }
 
@@ -3453,6 +3527,7 @@ app.post("/api/user-withdraw", async (req, res) => {
       paymentMethod: cleanMethod,
       type: "withdraw",
       status: "pending",
+      refunded: false,
       timestamp: nowIso,
       createdAt: nowIso,
       description: "উইথড্র রিকোয়েস্ট (প্রসেসিং হচ্ছে)"
@@ -3461,7 +3536,9 @@ app.post("/api/user-withdraw", async (req, res) => {
     saveLocalTransaction(wthDoc);
     await Promise.allSettled([
       safeFirestoreSet("withdrawals", wthId, wthDoc),
-      safeFirestoreSet("transactions", wthId, wthDoc)
+      safeFirestoreSet("transactions", wthId, wthDoc),
+      firestoreRestPatch("withdrawals", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken),
+      firestoreRestPatch("transactions", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken)
     ]);
 
     return res.json({ success: true, newBalance: newBalStr, withdraw: wthDoc });
@@ -6400,76 +6477,277 @@ app.post("/api/admin/approve-withdrawal", async (req, res) => {
 
 app.post("/api/admin/reject-withdrawal", async (req, res) => {
   try {
-    const { id, doc_id, withdrawNo, uid: reqUid, amount, reason } = req.body;
-    const cleanId = String(id || doc_id || withdrawNo || "").trim();
+    const { id, doc_id, withdrawNo, serialNo, uid: reqUid, username: reqUsername, amount, reason } = req.body || {};
+    const authHeader = String(req.headers.authorization || "");
+    const authToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+
+    const rawDocId = String(doc_id || id || withdrawNo || "").trim();
+    const cleanWithdrawNo = String(withdrawNo || doc_id || id || "").trim();
+    const cleanId = rawDocId || cleanWithdrawNo;
     if (!cleanId) return res.status(400).json({ success: false, error: "Missing withdrawal id" });
 
     const localList = getLocalTransactions();
-    const existing = localList.find((t) => t.id === cleanId || t.withdrawNo === cleanId);
-    const refundAmount = Number(amount) || Number(existing?.amount) || 0;
-    let uid = reqUid || (existing && existing.uid) || "";
+    const existing = localList.find((t: any) =>
+      t.id === cleanId ||
+      t.id === cleanWithdrawNo ||
+      t.withdrawNo === cleanId ||
+      t.withdrawNo === cleanWithdrawNo ||
+      t.order_no === cleanId ||
+      (serialNo !== undefined && serialNo !== "" && Number(t.serialNo) === Number(serialNo) && (!reqUid || t.uid === reqUid) && (t.type === "withdraw" || !!t.withdrawNo))
+    );
+    const targetDocId = String(existing?.id || cleanId);
 
-    saveLocalTransaction({
-      ...(existing || {}),
-      id: cleanId,
-      withdrawNo: cleanId,
-      uid: uid,
-      status: "rejected",
-      cancelled: true,
-      rejectReason: reason || "উইথড্র বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে",
-      type: "withdraw",
-      updatedAt: new Date().toISOString(),
-      processedAt: new Date().toISOString()
-    });
+    let fsWthDoc: Record<string, any> | null = null;
+    if ((!existing || !existing.uid || !existing.amount) && Date.now() >= firestoreQuotaExceededUntil) {
+      fsWthDoc =
+        await firestoreRestGet("withdrawals", targetDocId, DEFAULT_FS_DB_ID, authToken).catch(() => null) ||
+        await firestoreRestGet("transactions", targetDocId, DEFAULT_FS_DB_ID, authToken).catch(() => null);
+    }
 
-    if (uid && refundAmount > 0) {
-      const curLocalBal = getLocalUserBalanceExact(uid);
-      if (curLocalBal !== null) {
-        updateLocalUserBalance(uid, (curLocalBal + refundAmount).toFixed(2), 0, true, `উইথড্র বাতিল রিফান্ড +৳${refundAmount} (${cleanId})`);
+    let uid = String(reqUid || existing?.uid || fsWthDoc?.uid || "").trim();
+    let resolvedUsername = String(reqUsername || existing?.username || fsWthDoc?.username || "").trim();
+    const localStore = getLocalUsersStore();
+    if ((!uid || isGenericUid(uid)) && resolvedUsername) {
+      const unameLow = resolvedUsername.toLowerCase();
+      const matched = localStore[unameLow] || Object.values<any>(localStore).find((u: any) => u && String(u.username || "").toLowerCase() === unameLow);
+      if (matched && (matched.uid || matched.id)) {
+        uid = String(matched.uid || matched.id).trim();
+      }
+    }
+    if (!resolvedUsername && uid) {
+      const uRec = localStore[uid] || localStore[uid.toLowerCase()];
+      if (uRec?.username) resolvedUsername = String(uRec.username).trim();
+    }
+
+    const refundAmount = Number(amount) || Number(existing?.amount) || Number(fsWthDoc?.amount) || 0;
+    const auditLogs = getBalanceAuditLog();
+    const auditAlreadyRefunded = auditLogs.some((l: any) =>
+      String(l.note || "").includes(targetDocId) && String(l.note || "").includes("রিফান্ড")
+    );
+    const alreadyMarkedRejected = Boolean(
+      existing && (existing.status === "rejected" || existing.status === "cancelled" || existing.cancelled === true)
+    );
+    const alreadyRefunded = Boolean(
+      existing?.refunded === true ||
+      existing?.refundedAt ||
+      fsWthDoc?.refunded === true ||
+      fsWthDoc?.refundedAt ||
+      (alreadyMarkedRejected && existing?.refunded !== false && auditAlreadyRefunded)
+    );
+
+    const nowIso = new Date().toISOString();
+    const rejectReason = reason || "উইথড্র বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে";
+    const description = "আপনার উইথড্র রিকোয়েস্টটি বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।";
+
+    // Resolve current balance across local store, BigBang sandbox wallet, and Firestore
+    const curLocalBal = uid
+      ? (getLocalUserBalanceExact(uid) ?? (resolvedUsername ? getLocalUserBalanceExact(resolvedUsername.toLowerCase()) : null))
+      : (resolvedUsername ? getLocalUserBalanceExact(resolvedUsername.toLowerCase()) : null);
+    const localRec = uid
+      ? (localStore[uid] || (resolvedUsername ? localStore[resolvedUsername.toLowerCase()] : null) || null)
+      : null;
+
+    const bdtPerUsd = getBigBangBdtPerUsd();
+    const bbKeys = [
+      uid,
+      uid ? `sn_${uid}` : "",
+      resolvedUsername,
+      resolvedUsername ? `sn_${resolvedUsername}` : ""
+    ].filter(Boolean);
+    let bbBal: number | null = null;
+    let bbUpdatedMs = 0;
+    for (const bk of bbKeys) {
+      const w = bigbangSandboxWallets.get(bk);
+      if (w && Number.isFinite(Number(w.usdBalance))) {
+        const bbMatchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsd)) < 0.005;
+        bbBal = bbMatchesSeed ? Number(w.lastSeededBdt) : Math.round(Number(w.usdBalance) * bdtPerUsd * 100) / 100;
+        bbUpdatedMs = Date.parse(String(w.updatedAt || "")) || 0;
+        break;
       }
     }
 
-    res.json({ success: true, message: "উইথড্র রিজেক্ট/বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।" });
-
-    (async () => {
+    let fsUserBal: number | null = null;
+    let fsActivityMs = 0;
+    const db = getFirestoreDb();
+    if (uid && !isGenericUid(uid) && Date.now() >= firestoreQuotaExceededUntil) {
       try {
-        const db = getFirestoreDb();
-        const payload = {
-          status: "rejected",
-          cancelled: true,
-          rejectReason: reason || "উইথড্র বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে",
-          updatedAt: new Date().toISOString(),
-          processedAt: new Date().toISOString(),
-          description: "আপনার উইথড্র রিকোয়েস্টটি বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।"
-        };
-        const batchTasks: Promise<any>[] = [
-          safeFirestoreSet("withdrawals", cleanId, payload),
-          safeFirestoreSet("transactions", cleanId, payload)
-        ];
-        if (uid) {
-          batchTasks.push(safeFirestoreSet(`users/${uid}/history`, cleanId, payload));
+        let fsUserData: any = null;
+        if (db) {
+          const userSnap = await Promise.race([
+            db.collection("users").doc(uid).get(),
+            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+          ]).catch(() => null);
+          if (userSnap && userSnap.exists) fsUserData = userSnap.data();
         }
-        if (uid && refundAmount > 0) {
-          if (db && Date.now() >= firestoreQuotaExceededUntil) {
-            const userRef = db.collection("users").doc(uid);
-            const userSnap = await userRef.get().catch((e: any) => {
-              if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
-              return null;
-            });
-            if (userSnap && userSnap.exists) {
-              const curBal = parseFloat(String(userSnap.data()?.balance || "0").replace(/,/g, "")) || 0;
-              const newBal = (curBal + refundAmount).toFixed(2);
-              batchTasks.push(safeFirestoreSet("users", uid, { balance: newBal, updatedAt: new Date().toISOString() }));
-            } else {
-              batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: refundAmount, updatedAt: new Date().toISOString() }));
-            }
-          } else {
-            batchTasks.push(safeFirestoreSet("users", uid, { __deltaBalance: refundAmount, updatedAt: new Date().toISOString() }));
+        if (!fsUserData) {
+          fsUserData =
+            await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID, authToken).catch(() => null) ||
+            (CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID
+              ? await firestoreRestGet("users", uid, CUSTOM_FS_DB_ID, authToken).catch(() => null)
+              : null);
+        }
+        if (fsUserData) {
+          fsUserBal = parseBalNum(fsUserData.balance);
+          fsActivityMs = Math.max(
+            Date.parse(String(fsUserData.lastGameActivity || "")) || 0,
+            Date.parse(String(fsUserData.updatedAt || "")) || 0
+          );
+          if (!resolvedUsername && fsUserData.username) {
+            resolvedUsername = String(fsUserData.username).trim();
           }
         }
-        await Promise.allSettled(batchTasks);
-      } catch (e) {}
-    })();
+      } catch (e: any) {
+        if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
+      }
+    }
+
+    const localTxTs = Number(localRec?.lastNexusTxAt || 0);
+    let baseBal = 0;
+    let balanceAuthoritative = false;
+    if (bbBal !== null && bbUpdatedMs > localTxTs + 50 && bbUpdatedMs >= fsActivityMs) {
+      baseBal = bbBal;
+      balanceAuthoritative = true;
+    } else if (curLocalBal !== null && (fsUserBal === null || localTxTs >= fsActivityMs)) {
+      baseBal = curLocalBal;
+      balanceAuthoritative = true;
+    } else if (fsUserBal !== null) {
+      baseBal = fsUserBal;
+      balanceAuthoritative = true;
+    } else if (curLocalBal !== null) {
+      baseBal = curLocalBal;
+      balanceAuthoritative = true;
+    }
+
+    let newBalNum = baseBal;
+    let newBalStr = baseBal.toFixed(2);
+    const shouldRefund = !alreadyRefunded && Boolean(uid) && refundAmount > 0;
+
+    if (shouldRefund) {
+      newBalNum = Number((baseBal + refundAmount).toFixed(2));
+      newBalStr = newBalNum.toFixed(2);
+
+      updateLocalUserBalance(uid, newBalStr, 0, true, `উইথড্র বাতিল রিফান্ড +৳${refundAmount} (${targetDocId})`);
+      saveLocalUserStore(uid, {
+        ...(resolvedUsername ? { username: resolvedUsername } : {}),
+        balance: newBalStr,
+        userBalance: newBalStr,
+        mainBalance: newBalStr,
+        _forceBalance: true,
+        lastNexusTxAt: Date.now(),
+        updatedAt: nowIso
+      });
+
+      const nextBbUsd = bdtToUsd(newBalNum, bdtPerUsd);
+      let bbChanged = false;
+      for (const bk of bbKeys) {
+        if (bigbangSandboxWallets.has(bk)) {
+          bigbangSandboxWallets.set(bk, {
+            usdBalance: nextBbUsd,
+            lastSeededBdt: newBalNum,
+            updatedAt: nowIso
+          });
+          bbChanged = true;
+        }
+      }
+      if (bbChanged) saveBigBangSandboxWallets();
+
+      const cachedU = cachedUsersList.find((u: any) => u.id === uid || u.uid === uid);
+      if (cachedU) {
+        cachedU.balance = newBalStr;
+        cachedU.userBalance = newBalStr;
+        cachedU.mainBalance = newBalStr;
+        cachedU.updatedAt = nowIso;
+      }
+      const trackedU = onlineUsersTracker.get(uid);
+      if (trackedU) {
+        trackedU.balance = newBalStr;
+        onlineUsersTracker.set(uid, trackedU);
+      }
+    }
+
+    const updatedWthDoc = {
+      ...(existing || {}),
+      id: targetDocId,
+      order_no: existing?.order_no || targetDocId,
+      withdrawNo: existing?.withdrawNo || cleanWithdrawNo || targetDocId,
+      ...(serialNo !== undefined && serialNo !== "" ? { serialNo: Number(serialNo) || serialNo } : {}),
+      uid,
+      ...(resolvedUsername ? { username: resolvedUsername } : {}),
+      amount: refundAmount || Number(existing?.amount || 0),
+      status: "rejected",
+      cancelled: true,
+      refunded: shouldRefund || alreadyRefunded,
+      refundAmount: refundAmount || Number(existing?.refundAmount || 0),
+      refundedAt: (shouldRefund || alreadyRefunded) ? (existing?.refundedAt || nowIso) : undefined,
+      rejectReason,
+      description,
+      type: "withdraw",
+      updatedAt: nowIso,
+      processedAt: nowIso
+    };
+
+    saveLocalTransaction(updatedWthDoc);
+
+    const wthFsPayload = {
+      status: "rejected",
+      cancelled: true,
+      refunded: shouldRefund || alreadyRefunded,
+      refundAmount: updatedWthDoc.refundAmount,
+      ...(updatedWthDoc.refundedAt ? { refundedAt: updatedWthDoc.refundedAt } : {}),
+      rejectReason,
+      description,
+      updatedAt: nowIso,
+      processedAt: nowIso
+    };
+
+    const fsWriteTasks: Promise<boolean>[] = [
+      safeFirestoreSet("withdrawals", targetDocId, wthFsPayload),
+      safeFirestoreSet("transactions", targetDocId, wthFsPayload),
+      firestoreRestPatch("withdrawals", targetDocId, wthFsPayload, DEFAULT_FS_DB_ID, authToken),
+      firestoreRestPatch("transactions", targetDocId, wthFsPayload, DEFAULT_FS_DB_ID, authToken)
+    ];
+    if (uid) {
+      fsWriteTasks.push(
+        safeFirestoreSet(`users/${uid}/history`, targetDocId, wthFsPayload),
+        firestoreRestPatch(`users/${uid}/history`, targetDocId, wthFsPayload, DEFAULT_FS_DB_ID, authToken)
+      );
+    }
+
+    let firestoreUserUpdated = false;
+    if (shouldRefund && balanceAuthoritative && uid && !isGenericUid(uid)) {
+      const userBalPayload = {
+        balance: newBalStr,
+        userBalance: newBalStr,
+        mainBalance: newBalStr,
+        updatedAt: nowIso
+      };
+      const userResults = await Promise.allSettled([
+        safeFirestoreSet("users", uid, userBalPayload),
+        firestoreRestPatch("users", uid, userBalPayload, DEFAULT_FS_DB_ID, authToken),
+        CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID
+          ? firestoreRestPatch("users", uid, userBalPayload, CUSTOM_FS_DB_ID, authToken)
+          : Promise.resolve(false)
+      ]);
+      firestoreUserUpdated = userResults.some((r) => r.status === "fulfilled" && r.value === true);
+    }
+
+    await Promise.allSettled(fsWriteTasks);
+
+    return res.json({
+      success: true,
+      refunded: shouldRefund,
+      alreadyRefunded,
+      refundAmount,
+      uid,
+      username: resolvedUsername,
+      newBalance: newBalStr,
+      balanceAuthoritative,
+      firestoreUserUpdated,
+      withdraw: updatedWthDoc,
+      message: alreadyRefunded
+        ? "উইথড্র আগেই বাতিল ও ব্যালেন্স ফেরত দেওয়া হয়েছে।"
+        : "উইথড্র রিজেক্ট/বাতিল করা হয়েছে এবং ব্যালেন্স ফেরত দেওয়া হয়েছে।"
+    });
   } catch (err: any) {
     if (!res.headersSent) res.status(500).json({ success: false, error: err.message });
   }
@@ -7993,7 +8271,10 @@ app.get("/api/user-balance", async (req, res) => {
   const bbUpdatedMs = activeUsdWallet ? (Date.parse(String(activeUsdWallet.updatedAt || "")) || 0) : 0;
   const useBbWallet = Boolean(activeUsdWallet && (!fsWasNewer || bbUpdatedMs >= fsActivityMs));
   const derivedUsdBal = useBbWallet ? Number(activeUsdWallet.usdBalance) : null;
-  const derivedBdtBal = derivedUsdBal !== null ? Math.round((derivedUsdBal * bdtPerUsd) * 100) / 100 : null;
+  const bbMatchesSeed = useBbWallet ? Math.abs(Number(activeUsdWallet.usdBalance) - bdtToUsd(activeUsdWallet.lastSeededBdt, bdtPerUsd)) < 0.005 : false;
+  const derivedBdtBal = derivedUsdBal !== null
+    ? (bbMatchesSeed ? Number(activeUsdWallet.lastSeededBdt) : Math.round((derivedUsdBal * bdtPerUsd) * 100) / 100)
+    : null;
 
   const recBal = parseBalNum(rec?.balance);
   const nexusTxTs = Math.max(Number(rec?.lastNexusTxAt || 0), fsActivityMs, bbUpdatedMs);

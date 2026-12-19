@@ -50,6 +50,25 @@
         "timestamp": { "type": "string", "format": "date-time", "description": "Timestamp" }
       },
       "required": ["id", "type", "amount", "status"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "User withdrawal request and refund/approval lifecycle",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique withdrawal ID" },
+        "withdrawNo": { "type": "string", "description": "Withdrawal reference ID" },
+        "uid": { "type": "string", "description": "User identifier" },
+        "username": { "type": "string", "description": "Player username" },
+        "amount": { "type": "number", "description": "Withdrawal amount in BDT" },
+        "method": { "type": "string", "description": "Payout channel (Bkash/Nagad/Rocket)" },
+        "accountNumber": { "type": "string", "description": "Target payout wallet/account number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"], "description": "Withdrawal status" },
+        "refunded": { "type": "boolean", "description": "Whether a cancelled/rejected withdrawal was refunded to balance" },
+        "refundAmount": { "type": "number", "description": "Refunded amount in BDT" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Creation ISO timestamp" }
+      },
+      "required": ["id", "uid", "amount", "status"]
     }
   },
   "firestore": {
@@ -60,6 +79,10 @@
     "/deposits/{orderNo}": {
       "schema": "Deposit",
       "description": "Stores GoPay pay-in deposit records and callback status"
+    },
+    "/withdrawals/{withdrawId}": {
+      "schema": "Withdrawal",
+      "description": "Stores user withdrawal requests and refund/approval state"
     },
     "/transactions/{transactionId}": {
       "schema": "Transaction",
