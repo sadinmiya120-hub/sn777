@@ -76,7 +76,7 @@ export function buildGoPayPayload(options: {
   const secretKey = String(options.secret_key || GOPAY_SECRET_KEY).trim();
   const orderNo = generateCleanOrderId(options.order_no);
   const parsedTradeAmount = Number(options.trade_amount);
-  const tradeAmount = Number.isFinite(parsedTradeAmount) ? Math.round(parsedTradeAmount) : 200;
+  const tradeAmount = Number.isFinite(parsedTradeAmount) ? Math.round(parsedTradeAmount) : 10000;
 
   const explicitPayType = String(options.pay_type || "").trim();
   const rawMethod = String(options.goods_name || "").toUpperCase();
