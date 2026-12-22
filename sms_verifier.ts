@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 
 export interface ParsedSms {
   provider: "bkash" | "nagad" | "rocket" | "upay" | "unknown";
@@ -71,9 +72,9 @@ export function convertBengaliDigits(str: string): string {
 export function parseSms(rawText: string, senderHint: string = ""): ParsedSms | null {
   if (!rawText || typeof rawText !== "string") return null;
 
-  const raw = rawText.trim();
+  const raw = rawText.slice(0, 2000).trim();
   const normalizedText = convertBengaliDigits(raw);
-  const lowerHint = (senderHint + " " + normalizedText).toLowerCase();
+  const lowerHint = (senderHint.slice(0, 120) + " " + normalizedText).toLowerCase();
 
   // 1. Detect Provider
   let provider: ParsedSms["provider"] = "unknown";
@@ -141,27 +142,54 @@ export function parseSms(rawText: string, senderHint: string = ""): ParsedSms | 
   };
 }
 
+let cachedSmsSettings: SmsSettings | null = null;
+let cachedSmsLogs: SmsLog[] | null = null;
+let smsLogsFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function writeJsonAtomicAsync(filePath: string, data: any): void {
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.promises.writeFile(tmp, JSON.stringify(data), "utf8")
+    .then(() => fs.promises.rename(tmp, filePath))
+    .catch(() => { try { fs.unlinkSync(tmp); } catch {} });
+}
+
 // 2. Settings Management
 export function getSmsSettings(): SmsSettings {
+  if (cachedSmsSettings) return cachedSmsSettings;
   ensureDataDir();
-  const defaultSettings: SmsSettings = {
-    enabled: true,
-    secretKey: "sn777_auto_verify",
-    autoApprove: true,
-    allowAdminManualPaste: true,
-    updatedAt: new Date().toISOString()
-  };
+  const envSecret = String(process.env.SMS_WEBHOOK_SECRET || "").trim();
+  let parsed: Partial<SmsSettings> = {};
+  let hasFile = false;
 
   try {
     if (fs.existsSync(SMS_SETTINGS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(SMS_SETTINGS_FILE, "utf8"));
-      return { ...defaultSettings, ...parsed };
+      hasFile = true;
+      parsed = JSON.parse(fs.readFileSync(SMS_SETTINGS_FILE, "utf8")) || {};
     }
   } catch (e) {
     console.warn("[getSmsSettings] Error reading settings:", e);
   }
 
-  return defaultSettings;
+  let effectiveSecret = envSecret || String(parsed.secretKey || "").trim();
+  const needsRotation = !effectiveSecret || effectiveSecret === "sn777_auto_verify" || effectiveSecret.length < 16;
+  if (needsRotation) {
+    effectiveSecret = crypto.randomBytes(32).toString("hex");
+  }
+
+  const merged: SmsSettings = {
+    enabled: parsed.enabled !== undefined ? Boolean(parsed.enabled) : true,
+    secretKey: effectiveSecret,
+    autoApprove: parsed.autoApprove !== undefined ? Boolean(parsed.autoApprove) : true,
+    allowAdminManualPaste: parsed.allowAdminManualPaste !== undefined ? Boolean(parsed.allowAdminManualPaste) : true,
+    updatedAt: parsed.updatedAt || new Date().toISOString()
+  };
+
+  if (!hasFile || (needsRotation && !envSecret)) {
+    writeJsonAtomicAsync(SMS_SETTINGS_FILE, merged);
+  }
+
+  cachedSmsSettings = merged;
+  return merged;
 }
 
 export function saveSmsSettings(settings: Partial<SmsSettings>): SmsSettings {
@@ -173,26 +201,26 @@ export function saveSmsSettings(settings: Partial<SmsSettings>): SmsSettings {
     updatedAt: new Date().toISOString()
   };
 
-  try {
-    fs.writeFileSync(SMS_SETTINGS_FILE, JSON.stringify(updated, null, 2), "utf8");
-  } catch (e) {
-    console.error("[saveSmsSettings] Error writing settings:", e);
-  }
-
+  cachedSmsSettings = updated;
+  writeJsonAtomicAsync(SMS_SETTINGS_FILE, updated);
   return updated;
 }
 
 // 3. SMS Logs Management
 export function getSmsLogs(): SmsLog[] {
+  if (cachedSmsLogs) return cachedSmsLogs;
   ensureDataDir();
   try {
     if (fs.existsSync(SMS_LOGS_FILE)) {
-      return JSON.parse(fs.readFileSync(SMS_LOGS_FILE, "utf8")) || [];
+      const parsed = JSON.parse(fs.readFileSync(SMS_LOGS_FILE, "utf8"));
+      cachedSmsLogs = Array.isArray(parsed) ? parsed : [];
+      return cachedSmsLogs;
     }
   } catch (e) {
     console.warn("[getSmsLogs] Error reading logs:", e);
   }
-  return [];
+  cachedSmsLogs = [];
+  return cachedSmsLogs;
 }
 
 export function saveSmsLog(log: SmsLog): void {
@@ -200,9 +228,14 @@ export function saveSmsLog(log: SmsLog): void {
   try {
     const logs = getSmsLogs();
     logs.unshift(log);
-    // Keep last 500 logs for history
-    const trimmed = logs.slice(0, 500);
-    fs.writeFileSync(SMS_LOGS_FILE, JSON.stringify(trimmed, null, 2), "utf8");
+    if (logs.length > 500) logs.length = 500;
+    if (!smsLogsFlushTimer) {
+      smsLogsFlushTimer = setTimeout(() => {
+        smsLogsFlushTimer = null;
+        if (cachedSmsLogs) writeJsonAtomicAsync(SMS_LOGS_FILE, cachedSmsLogs);
+      }, 300);
+      if (typeof smsLogsFlushTimer.unref === "function") smsLogsFlushTimer.unref();
+    }
   } catch (e) {
     console.error("[saveSmsLog] Error writing log:", e);
   }

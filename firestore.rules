@@ -1,9 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default Deny
+    // Default Deny Catch-All
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
     }
 
     function isSignedIn() {
@@ -17,36 +29,158 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email != null && request.auth.token.email == 'sadinmiya120@gmail.com' && request.auth.token.email_verified == true)
+        (request.auth.token.email != null &&
+         request.auth.token.email == 'sadinmiya120@gmail.com' &&
+         request.auth.token.email_verified == true)
       );
     }
 
+    function isValidUserProfileCreate(data, userId) {
+      return data is map
+        && data.keys().size() <= 32
+        && !data.keys().hasAny(['password'])
+        && (!('uid' in data) || (data.uid is string && data.uid == userId))
+        && (!('role' in data) || data.role == 'user')
+        && (!('adminApproved' in data) || data.adminApproved == false)
+        && (!('withdrawEnabled' in data) || data.withdrawEnabled == false)
+        && (!('isBlocked' in data) || data.isBlocked == false)
+        && (!('disabled' in data) || data.disabled == false)
+        && (!('approvedDepositsCount' in data) || data.approvedDepositsCount == 0)
+        && (!('totalDeposited' in data) || data.totalDeposited == 0)
+        && (!('referralEarnings' in data) || data.referralEarnings == 0)
+        && (!('totalReferrals' in data) || data.totalReferrals == 0)
+        && (!('username' in data) || (data.username is string && data.username.size() <= 64))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 64))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 128));
+    }
+
+    function isValidUserProfileUpdate(data) {
+      return data is map
+        && data.keys().size() <= 36
+        && !data.keys().hasAny(['password'])
+        && (!('username' in data) || (data.username is string && data.username.size() <= 64))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 64))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 128))
+        && (!('betRecords' in data) || (data.betRecords is list && data.betRecords.size() <= 200));
+    }
+
+    function isValidFinancialRecordCreate(data) {
+      return data is map
+        && data.keys().size() <= 32
+        && data.uid is string && data.uid == request.auth.uid
+        && (!('status' in data) || data.status == 'pending')
+        && (!('amount' in data) || (data.amount is number && data.amount >= 0 && data.amount <= 1000000))
+        && (!('finalCredit' in data) || (data.finalCredit is number && data.finalCredit >= 0 && data.finalCredit <= 2000000))
+        && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 64));
+    }
+
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, write: if false;
+    }
+
     match /users/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow create, update: if isOwner(userId) || isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.parentId == request.auth.uid);
+      allow create: if isValidId(userId) && (isAdmin() || (isOwner(userId) && isValidUserProfileCreate(incoming(), userId)));
+      allow update: if isValidId(userId) && (
+        isAdmin() || (
+          isOwner(userId)
+          && isValidUserProfileUpdate(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'username', 'birthday', 'phone', 'email', 'inviteCode',
+            'lastActive', 'lastActiveTime', 'isOnline', 'deviceId', 'deviceInfo',
+            'lastIp', 'betRecords', 'updatedAt', 'photoURL'
+          ])
+        )
+      );
+      allow delete: if isAdmin();
 
       match /history/{historyId} {
-        allow read, create: if isOwner(userId) || isAdmin();
-        allow update, delete: if isAdmin();
+        allow get: if isValidId(userId) && isValidId(historyId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(historyId) && (isAdmin() || (isOwner(userId) && isValidFinancialRecordCreate(incoming())));
+        allow update: if isValidId(userId) && isValidId(historyId) && (
+          isAdmin() || (
+            isOwner(userId)
+            && existing().status == 'pending'
+            && incoming().status in ['pending', 'cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'transactionId', 'timestamp'])
+          )
+        );
+        allow delete: if isAdmin();
       }
     }
 
     match /deposits/{orderNo} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(orderNo) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(orderNo) && (isAdmin() || (isSignedIn() && isValidFinancialRecordCreate(incoming())));
+      allow update: if isValidId(orderNo) && (
+        isAdmin() || (
+          isSignedIn()
+          && resource.data.uid == request.auth.uid
+          && existing().status == 'pending'
+          && incoming().status == 'pending'
+          && incoming().uid == existing().uid
+          && incoming().amount == existing().amount
+          && incoming().diff(existing()).affectedKeys().hasOnly(['senderNumber', 'transactionId', 'gateway', 'submittedAt', 'status'])
+        )
+      );
+      allow delete: if isAdmin();
     }
 
     match /withdrawals/{withdrawId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow get: if isValidId(withdrawId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(withdrawId) && (isAdmin() || (isSignedIn() && isValidFinancialRecordCreate(incoming())));
       allow update, delete: if isAdmin();
     }
 
     match /transactions/{transactionId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(transactionId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(transactionId) && (isAdmin() || (isSignedIn() && isValidFinancialRecordCreate(incoming())));
+      allow update: if isValidId(transactionId) && (
+        isAdmin() || (
+          isSignedIn()
+          && resource.data.uid == request.auth.uid
+          && existing().status == 'pending'
+          && incoming().status in ['pending', 'cancelled']
+          && incoming().uid == existing().uid
+          && incoming().amount == existing().amount
+          && incoming().diff(existing()).affectedKeys().hasOnly(['senderNumber', 'transactionId', 'gateway', 'submittedAt', 'status', 'description'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /user_bank_accounts/{accountId} {
+      allow get: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(accountId) && (isAdmin() || (isSignedIn() && incoming().uid == request.auth.uid));
+      allow update: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid && incoming().uid == request.auth.uid));
+      allow delete: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId in ['gameRisk', 'paymentMethods', 'supportConfig'] || isAdmin());
+      allow list: if isAdmin();
+      allow write: if isValidId(settingId) && isAdmin();
+    }
+
+    match /affiliates/{affiliateId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /affiliate_withdrawals/{withdrawId} {
+      allow read, write: if isAdmin();
     }
   }
 }

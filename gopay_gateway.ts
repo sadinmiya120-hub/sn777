@@ -1,7 +1,7 @@
 import crypto from "crypto";
 
-export const GOPAY_APP_ID = process.env.GOPAY_APP_ID || "GP_47479521";
-export const GOPAY_SECRET_KEY = process.env.GOPAY_SECRET_KEY || "77a2d3a02360d495a1b07abfe5b196e8";
+export const GOPAY_APP_ID = String(process.env.GOPAY_APP_ID || "").trim();
+export const GOPAY_SECRET_KEY = String(process.env.GOPAY_SECRET_KEY || "").trim();
 export const GOPAY_BASE_URL = "https://mch.go-pay.cyou";
 export const GOPAY_API_URL = `${GOPAY_BASE_URL}/pay.php`;
 export const GOPAY_BALANCE_URL = `${GOPAY_BASE_URL}/balance_api.php`;

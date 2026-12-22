@@ -584,14 +584,8 @@ export async function onRequestBigBangUserData(context) {
   }
 
   if (usdBal === null) {
-    if (apiKey && apiKey.startsWith("ek_test_")) {
-      usdBal = 100.00;
-      isolateUsdWallets.set(username, 100.00);
-      isolateBalances.set(username, 100.00 * bdtPerUsd);
-    } else {
-      await recordLogKv(env, { provider: "bigbang", method: "user_data", username, status: 404, error: "unknown user" });
-      return jsonRes({ error: "unknown user" }, 404);
-    }
+    await recordLogKv(env, { provider: "bigbang", method: "user_data", username, status: 404, error: "unknown user" });
+    return jsonRes({ error: "unknown user" }, 404);
   }
 
   const fixedUsd = Number(usdBal).toFixed(2);
@@ -670,22 +664,18 @@ export async function onRequestBigBangBalanceChange(context, preReadRawText = nu
     }
   }
   if (!sigOk) {
-    if (apiKey && apiKey.startsWith("ek_test_")) {
-      console.warn("[BigBang Sandbox] Bypassing strict signature check in Cloudflare worker callback");
-    } else {
-      await recordLogKv(env, {
-        provider: "bigbang",
-        method: "balance_change",
-        username,
-        transactionId,
-        amount: String(p.amount),
-        sandbox: p.sandbox ?? null,
-        authMatched: false,
-        status: 401,
-        error: "bad signature"
-      });
-      return jsonRes({ error: "bad signature" }, 401);
-    }
+    await recordLogKv(env, {
+      provider: "bigbang",
+      method: "balance_change",
+      username,
+      transactionId,
+      amount: String(p.amount),
+      sandbox: p.sandbox ?? null,
+      authMatched: false,
+      status: 401,
+      error: "bad signature"
+    });
+    return jsonRes({ error: "bad signature" }, 401);
   }
 
   if (p.sandbox === false || p.sandbox === "false" || p.sandbox === 0) {
@@ -1056,12 +1046,14 @@ export async function onRequestWebhook(context) {
     ).trim();
 
     const providedSig = String(request.headers.get("x-webhook-signature") || request.headers.get("x-signature") || "").trim().toLowerCase();
-    if (webhookSecret && providedSig) {
-      const expectedSig = await hmacSha256Hex(webhookSecret, rawText);
-      if (!timingSafeStrEqual(expectedSig, providedSig)) {
-        await recordLogKv(env, { provider: "bigbang", method: "webhook", status: 401, error: "bad webhook signature" });
-        return jsonRes({ error: "bad signature" }, 401);
-      }
+    if (!webhookSecret || !providedSig) {
+      await recordLogKv(env, { provider: "bigbang", method: "webhook", status: 401, error: "missing signature or secret" });
+      return jsonRes({ error: "unauthorized: missing signature" }, 401);
+    }
+    const expectedSig = await hmacSha256Hex(webhookSecret, rawText);
+    if (!timingSafeStrEqual(expectedSig, providedSig)) {
+      await recordLogKv(env, { provider: "bigbang", method: "webhook", status: 401, error: "bad webhook signature" });
+      return jsonRes({ error: "bad signature" }, 401);
     }
 
     let payload = {};

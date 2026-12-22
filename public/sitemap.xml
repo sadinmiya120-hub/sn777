@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://sn777.site/</loc>
-    <lastmod>2026-12-05</lastmod>
+    <xhtml:link rel="alternate" hreflang="bn-BD" href="https://sn777.site/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://sn777.site/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sn777.site/" />
+    <lastmod>2026-12-21</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
     <image:image>
       <image:loc>https://sn777.site/assets/images/sn777_site_logo.png?v=20261205</image:loc>
       <image:title>Sn777.site Official Betting &amp; Gaming Logo</image:title>
-      <image:caption>Sn777.site – Best Online Betting Site Bangladesh</image:caption>
+      <image:caption>Sn777.site – Best Online Betting &amp; Casino Bangladesh</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://sn777.site/assets/banners/b1.webp</image:loc>
+      <image:title>Sn777.site Welcome Bonus &amp; Live Casino Banner</image:title>
+      <image:caption>Play Cricket, Aviator, Crazy Time &amp; JILI Slots on Sn777.site</image:caption>
     </image:image>
   </url>
 </urlset>

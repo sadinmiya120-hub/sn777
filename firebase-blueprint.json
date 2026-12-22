@@ -7,17 +7,26 @@
       "properties": {
         "uid": { "type": "string", "description": "Unique user ID" },
         "username": { "type": "string", "description": "Player username" },
+        "name": { "type": "string", "description": "Display name" },
         "phone": { "type": "string", "description": "Bangladeshi phone number" },
+        "email": { "type": "string", "description": "Account email identifier" },
+        "birthday": { "type": "string", "description": "User birthday string" },
         "balance": { "type": "number", "description": "Current wallet balance in BDT" },
-        "betRecords": { "type": "array", "description": "Recent game bet history records (Aviator, Crash, Super Ace)" },
+        "totalDeposited": { "type": "number", "description": "Total approved deposit amount" },
+        "approvedDepositsCount": { "type": "number", "description": "Count of approved deposits" },
+        "referralEarnings": { "type": "number", "description": "Accumulated referral earnings" },
+        "totalReferrals": { "type": "number", "description": "Referred user count" },
+        "withdrawEnabled": { "type": "boolean", "description": "Withdrawal unlock state" },
+        "betRecords": { "type": "array", "description": "Recent game bet history records" },
         "role": { "type": "string", "enum": ["user", "admin"], "description": "User role" },
+        "status": { "type": "string", "enum": ["active", "disabled", "blocked"], "description": "Account status" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
       },
       "required": ["uid", "username"]
     },
     "Deposit": {
       "title": "Deposit",
-      "description": "Deposit transaction record for GoPay Pay-in gateway",
+      "description": "Deposit transaction record for GoPay Pay-in and AutoPay gateways",
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "Unique transaction ID" },
@@ -29,13 +38,14 @@
         "pay_type": { "type": "string", "enum": ["2201", "2202"], "description": "Payment channel: 2201 (Nagad) or 2202 (bKash)" },
         "goods_name": { "type": "string", "enum": ["BKASH", "NAGAD"], "description": "Payment method string" },
         "method": { "type": "string", "description": "Method identifier bkash or nagad" },
+        "transactionId": { "type": "string", "description": "Player submitted wallet TrxID" },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"], "description": "Deposit status" },
-        "gateway": { "type": "string", "description": "Payment gateway provider (gopay)" },
-        "tradeNo": { "type": "string", "description": "GoPay transaction ID returned by gateway" },
+        "gateway": { "type": "string", "description": "Payment gateway provider (gopay or autopay)" },
+        "tradeNo": { "type": "string", "description": "Gateway transaction ID" },
         "order_date": { "type": "string", "description": "Datetime string in YYYY-MM-DD HH:MM:SS format" },
         "timestamp": { "type": "string", "format": "date-time", "description": "ISO timestamp" }
       },
-      "required": ["order_no", "amount", "status"]
+      "required": ["order_no", "uid", "amount", "status"]
     },
     "Transaction": {
       "title": "Transaction",
@@ -44,12 +54,12 @@
       "properties": {
         "id": { "type": "string", "description": "Unique transaction ID" },
         "uid": { "type": "string", "description": "User identifier" },
-        "type": { "type": "string", "enum": ["deposit", "withdrawal", "bonus", "game"], "description": "Transaction category" },
+        "type": { "type": "string", "enum": ["deposit", "withdraw", "withdrawal", "bonus", "game"], "description": "Transaction category" },
         "amount": { "type": "number", "description": "Amount in BDT" },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "completed"], "description": "Transaction status" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled", "completed"], "description": "Transaction status" },
         "timestamp": { "type": "string", "format": "date-time", "description": "Timestamp" }
       },
-      "required": ["id", "type", "amount", "status"]
+      "required": ["id", "uid", "type", "amount", "status"]
     },
     "Withdrawal": {
       "title": "Withdrawal",
@@ -69,6 +79,72 @@
         "timestamp": { "type": "string", "format": "date-time", "description": "Creation ISO timestamp" }
       },
       "required": ["id", "uid", "amount", "status"]
+    },
+    "UserBankAccount": {
+      "title": "UserBankAccount",
+      "description": "Player saved withdrawal wallet/bank account details",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner user ID" },
+        "bankType": { "type": "string", "description": "Wallet type (bkash, nagad, rocket)" },
+        "accNumber": { "type": "string", "description": "Wallet phone or account number" },
+        "accHolder": { "type": "string", "description": "Account holder name" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["uid", "accNumber"]
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "Platform configuration documents (gameRisk, paymentMethods, supportConfig)",
+      "type": "object",
+      "properties": {
+        "supportMode": { "type": "string", "description": "Customer support mode" },
+        "adminStatus": { "type": "string", "description": "Admin support online/offline state" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      }
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-managed administrator allowlist record keyed by Firebase UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Administrator UID" },
+        "email": { "type": "string", "description": "Administrator email" },
+        "role": { "type": "string", "enum": ["admin"], "description": "Role marker" }
+      },
+      "required": ["uid"]
+    },
+    "Affiliate": {
+      "title": "Affiliate",
+      "description": "Affiliate partner account and commission metrics (server-managed)",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "description": "Affiliate username" },
+        "email": { "type": "string", "description": "Affiliate contact email" },
+        "phone": { "type": "string", "description": "Affiliate phone number" },
+        "refCode": { "type": "string", "description": "Unique affiliate referral code" },
+        "withdrawableBalance": { "type": "number", "description": "Available commission balance in BDT" },
+        "totalEarnings": { "type": "number", "description": "Lifetime affiliate earnings in BDT" },
+        "totalWithdrawn": { "type": "number", "description": "Total withdrawn commission in BDT" },
+        "totalReferrals": { "type": "number", "description": "Count of referred players" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["username", "refCode"]
+    },
+    "AffiliateWithdrawal": {
+      "title": "AffiliateWithdrawal",
+      "description": "Affiliate commission payout requests (server-managed)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique withdrawal ID" },
+        "username": { "type": "string", "description": "Affiliate username" },
+        "amount": { "type": "number", "description": "Payout amount in BDT" },
+        "method": { "type": "string", "description": "Payout channel" },
+        "accountNumber": { "type": "string", "description": "Target wallet/account number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"], "description": "Payout status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "username", "amount", "status"]
     }
   },
   "firestore": {
@@ -76,9 +152,13 @@
       "schema": "User",
       "description": "Stores user profiles and wallet balances"
     },
+    "/users/{userId}/history/{historyId}": {
+      "schema": "Transaction",
+      "description": "Stores per-user transaction history entries"
+    },
     "/deposits/{orderNo}": {
       "schema": "Deposit",
-      "description": "Stores GoPay pay-in deposit records and callback status"
+      "description": "Stores pay-in deposit records and verification status"
     },
     "/withdrawals/{withdrawId}": {
       "schema": "Withdrawal",
@@ -87,6 +167,26 @@
     "/transactions/{transactionId}": {
       "schema": "Transaction",
       "description": "General transaction ledger"
+    },
+    "/user_bank_accounts/{accountId}": {
+      "schema": "UserBankAccount",
+      "description": "Saved user withdrawal payment methods"
+    },
+    "/settings/{settingId}": {
+      "schema": "Setting",
+      "description": "Platform configuration settings"
+    },
+    "/admins/{adminId}": {
+      "schema": "AdminRecord",
+      "description": "Admin UID allowlist records"
+    },
+    "/affiliates/{affiliateId}": {
+      "schema": "Affiliate",
+      "description": "Affiliate partner profiles and commissions"
+    },
+    "/affiliate_withdrawals/{withdrawId}": {
+      "schema": "AffiliateWithdrawal",
+      "description": "Affiliate partner payout requests"
     }
   }
 }

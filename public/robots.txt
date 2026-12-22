@@ -1,8 +1,24 @@
 User-agent: *
 Allow: /
+Allow: /assets/
+Allow: /data/nexusggr_catalog.json
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /cashier
+Disallow: /gopay
+Disallow: /pay.php
+Disallow: /gopay_pay.php
+Disallow: /gopay_notify.php
 
 User-agent: Googlebot
 Allow: /
+Allow: /assets/
+Allow: /data/nexusggr_catalog.json
+Disallow: /api/
+Disallow: /admin
+Disallow: /cashier
+Disallow: /gopay
 
 User-agent: Googlebot-Image
 Allow: /
@@ -12,5 +28,7 @@ Allow: /
 
 User-agent: Bingbot
 Allow: /
+Disallow: /api/
+Disallow: /admin
 
 Sitemap: https://sn777.site/sitemap.xml

@@ -1,24 +1,49 @@
 export async function onRequestPost(context) {
-  const { request } = context;
-  let body = {};
+  const { request, env } = context;
+  const authHeader = request.headers.get("authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized: Bearer token required"
+    }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+
+  const backendUrl = String((env && env.NEXUS_BACKEND_URL) || "").trim().replace(/\/+$/, "");
+  if (!backendUrl) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Payment verification backend unavailable"
+    }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+
+  const rawText = await request.text();
   try {
-    body = await request.json();
-  } catch (e) {}
-
-  const orderNo = body.order_no || body.orderNo || "";
-  const transactionId = body.transactionId || body.trxId || "";
-
-  return new Response(JSON.stringify({
-    success: true,
-    message: "Payment verified successfully",
-    orderNo,
-    transactionId,
-    verifiedAt: new Date().toISOString()
-  }), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*"
-    }
-  });
+    const fwd = await fetch(`${backendUrl}/api/verify-payment`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": authHeader
+      },
+      body: rawText
+    });
+    const txt = await fwd.text();
+    return new Response(txt, {
+      status: fwd.status,
+      headers: { "Content-Type": "application/json" }
+    });
+  } catch (_) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Upstream payment verification failed"
+    }), {
+      status: 502,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
 }

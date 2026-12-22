@@ -1,11 +1,7 @@
 
-function getDepositFinalCredit(paidAmount: number, rawBonusOption?: string, reqFinalCredit?: number): { finalCredit: number, bonusAmount: number } {
+function getDepositFinalCredit(paidAmount: number, rawBonusOption?: string, _reqFinalCredit?: number): { finalCredit: number, bonusAmount: number } {
   const deposit = Math.max(0, Math.round(Number(paidAmount) || 0));
   if (deposit <= 0) return { finalCredit: 0, bonusAmount: 0 };
-
-  if (reqFinalCredit && reqFinalCredit > deposit) {
-    return { finalCredit: reqFinalCredit, bonusAmount: reqFinalCredit - deposit };
-  }
 
   let bonusPercent = 0;
   if (rawBonusOption) {
@@ -103,6 +99,8 @@ process.on("unhandledRejection", (reason) => {
 
 // Create server
 const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(compression({
   threshold: 1024,
   level: 6,
@@ -116,11 +114,27 @@ function getCmdArg(flag: string): string | undefined {
   const idx = argv.indexOf(flag);
   return idx !== -1 ? argv[idx + 1] : undefined;
 }
-const PORT = parseInt(process.env.PORT || getCmdArg("--port") || "3000", 10);
+const PORT = parseInt(process.env.PORT || getCmdArg("--host-port") || getCmdArg("--port") || "3000", 10);
 const HOST = process.env.HOST || getCmdArg("--host") || "0.0.0.0";
 
+function redactUrlForLog(rawUrl: string): string {
+  return String(rawUrl || "").replace(/([?&](?:secret|token|auth_token|password|key|sig|signature)=)[^&]*/gi, "$1[REDACTED]");
+}
+
 app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.url}`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+  const p = String(req.path || "").toLowerCase();
+  if (p.startsWith("/api/") || p.startsWith("/admin") || p.startsWith("/cashier") || p.startsWith("/gopay") || p.endsWith(".php")) {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  } else if (req.method === "GET" && (p === "/" || p.endsWith(".html") || !p.includes("."))) {
+    res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1");
+  }
+  const isNoisy = p === "/api/health" || p === "/api/user-presence" || /\.(webp|png|jpg|jpeg|svg|gif|ico|css|js|mjs|woff2?|json)$/i.test(p);
+  if (!isNoisy) {
+    console.log(`${new Date().toISOString()} - ${req.method} ${redactUrlForLog(req.url)}`);
+  }
   next();
 });
 
@@ -133,10 +147,36 @@ app.use((req, res, next) => {
   next();
 });
 
+function isAllowedCorsOrigin(origin: string): boolean {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const h = parsed.hostname.toLowerCase();
+    const envAppOrigin = (process.env.APP_URL || "").trim().toLowerCase();
+    if (envAppOrigin && origin.toLowerCase() === envAppOrigin.replace(/\/+$/, "")) return true;
+    return (
+      h === "sn777.site" ||
+      h === "www.sn777.site" ||
+      h === "localhost" ||
+      h === "127.0.0.1" ||
+      h.endsWith(".run.app") ||
+      h.endsWith(".aistudio.google.com") ||
+      h.endsWith(".scf.usercontent.goog")
+    );
+  } catch {
+    return false;
+  }
+}
+
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+  const origin = String(req.headers.origin || "").trim();
+  if (isAllowedCorsOrigin(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Access-Control-Allow-Credentials", "true");
+    res.header("Vary", "Origin");
+  }
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
-  res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+  res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Affiliate-Token");
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
@@ -591,6 +631,378 @@ async function firestoreRestGet(collectionPath: string, docId: string, targetDbI
   }
 }
 
+// --- Security Helpers: Session Secret, Password Hashing, Auth & Admin Verification, Rate Limiting ---
+const SERVER_HMAC_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const PRIMARY_ADMIN_EMAIL = "sadinmiya120@gmail.com";
+const RESERVED_USERNAMES = new Set(["admin", "superadmin", "administrator", "root", "support", "staff", "moderator", "system"]);
+
+function hashUserPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+function verifyUserPassword(password: string, storedHashOrPlain: string): boolean {
+  if (!storedHashOrPlain || !password) return false;
+  if (storedHashOrPlain.startsWith("scrypt:")) {
+    const parts = storedHashOrPlain.split(":");
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHex] = parts;
+    const derived = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+  const bufA = Buffer.from(String(password), "utf8");
+  const bufB = Buffer.from(String(storedHashOrPlain), "utf8");
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function sanitizeUserForResponse(u: any): any {
+  if (!u || typeof u !== "object") return u;
+  const copy = { ...u };
+  delete copy.password;
+  delete copy.passwordHash;
+  delete copy.secretKey;
+  delete copy.otpHash;
+  return copy;
+}
+
+function escapeHtml(str: any): string {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isValidSafeAssetFilename(name: string): boolean {
+  return typeof name === "string" && /^[A-Za-z0-9._-]+$/.test(name) && !name.includes("..");
+}
+
+function parseCookies(req: any): Record<string, string> {
+  const raw = String(req?.headers?.cookie || "");
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+  }
+  return out;
+}
+
+function getClientIp(req: any): string {
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return xff || String(req.ip || req.socket?.remoteAddress || "unknown");
+}
+
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): { ok: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const existing = rateLimitBuckets.get(key);
+  if (!existing || now >= existing.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    if (rateLimitBuckets.size > 5000) {
+      for (const [k, v] of rateLimitBuckets.entries()) {
+        if (now >= v.resetAt) rateLimitBuckets.delete(k);
+      }
+    }
+    return { ok: true, retryAfterSec: 0 };
+  }
+  existing.count += 1;
+  if (existing.count > maxRequests) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  }
+  return { ok: true, retryAfterSec: 0 };
+}
+
+function rateLimitMiddleware(bucketName: string, maxRequests: number, windowMs: number) {
+  return (req: any, res: any, next: any) => {
+    const ip = getClientIp(req);
+    const result = checkRateLimit(`${bucketName}:${ip}`, maxRequests, windowMs);
+    if (!result.ok) {
+      res.setHeader("Retry-After", String(result.retryAfterSec));
+      return res.status(429).json({ success: false, error: "Too many requests. Please try again later." });
+    }
+    next();
+  };
+}
+
+const loginLockoutMap = new Map<string, { fails: number; lockedUntil: number }>();
+const resetOtpChallenges = new Map<string, { challengeId: string; uid: string; username: string; phone: string; otpHmac: string; expiresAt: number; attempts: number }>();
+const verifiedTokenCache = new Map<string, { uid: string; email: string; emailVerified: boolean; expiresAt: number }>();
+
+function extractBearerOrQueryToken(req: any, allowQueryToken = false): string {
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    return authHeader.slice(7).trim();
+  }
+  if (allowQueryToken) {
+    const qTok = String(req.query?.token || req.query?.auth_token || "").trim();
+    if (qTok) return qTok;
+  }
+  return "";
+}
+
+async function verifyFirebaseToken(req: any, allowQueryToken = false): Promise<{ uid: string; email: string; emailVerified: boolean; rawToken: string } | null> {
+  const token = extractBearerOrQueryToken(req, allowQueryToken);
+  if (!token || token.length < 20) return null;
+
+  const cached = verifiedTokenCache.get(token);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { uid: cached.uid, email: cached.email, emailVerified: cached.emailVerified, rawToken: token };
+  }
+
+  const adminApp = getFirebaseAdmin();
+  if (adminApp) {
+    try {
+      const decoded = await adminApp.auth().verifyIdToken(token);
+      if (decoded && decoded.uid) {
+        const resObj = {
+          uid: String(decoded.uid),
+          email: String(decoded.email || "").toLowerCase(),
+          emailVerified: Boolean(decoded.email_verified),
+          expiresAt: Math.min(Date.now() + 120000, Number(decoded.exp || 0) * 1000 || Date.now() + 120000)
+        };
+        verifiedTokenCache.set(token, resObj);
+        return { uid: resObj.uid, email: resObj.email, emailVerified: resObj.emailVerified, rawToken: token };
+      }
+    } catch {
+      // Fallback to Firebase Auth REST lookup when Admin SDK lacks IAM token signing certs in local sandbox
+    }
+  }
+
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payloadJson = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    const expMs = Number(payloadJson?.exp || 0) * 1000;
+    const aud = String(payloadJson?.aud || "");
+    if (!expMs || Date.now() >= expMs || (aud && aud !== FS_PROJECT_ID)) return null;
+
+    const restRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FS_API_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!restRes.ok) return null;
+    const data: any = await restRes.json().catch(() => null);
+    const userRec = Array.isArray(data?.users) ? data.users[0] : null;
+    if (!userRec || !userRec.localId) return null;
+
+    const resObj = {
+      uid: String(userRec.localId),
+      email: String(userRec.email || "").toLowerCase(),
+      emailVerified: Boolean(userRec.emailVerified),
+      expiresAt: Math.min(Date.now() + 120000, expMs)
+    };
+    verifiedTokenCache.set(token, resObj);
+    if (verifiedTokenCache.size > 1000) {
+      const now = Date.now();
+      for (const [k, v] of verifiedTokenCache.entries()) {
+        if (now >= v.expiresAt) verifiedTokenCache.delete(k);
+      }
+    }
+    return { uid: resObj.uid, email: resObj.email, emailVerified: resObj.emailVerified, rawToken: token };
+  } catch {
+    return null;
+  }
+}
+
+async function isAdminIdentity(authUser: { uid: string; email: string; emailVerified: boolean; rawToken?: string } | null): Promise<boolean> {
+  if (!authUser || !authUser.uid) return false;
+  const allowEmails = new Set<string>([PRIMARY_ADMIN_EMAIL]);
+  for (const e of String(process.env.ADMIN_EMAILS || "").split(",")) {
+    const clean = e.trim().toLowerCase();
+    if (clean) allowEmails.add(clean);
+  }
+  if (authUser.email && authUser.emailVerified && allowEmails.has(authUser.email.toLowerCase())) {
+    return true;
+  }
+  const adminApp = getFirebaseAdmin();
+  if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+    try {
+      const docSnap = await Promise.race([
+        adminApp.firestore().collection("admins").doc(authUser.uid).get(),
+        new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+      ]).catch(() => null);
+      if (docSnap && docSnap.exists) return true;
+    } catch {}
+  }
+  try {
+    const restAdmin = await firestoreRestGet("admins", authUser.uid, DEFAULT_FS_DB_ID, authUser.rawToken);
+    if (restAdmin && Object.keys(restAdmin).length > 0) return true;
+  } catch {}
+  return false;
+}
+
+function getAllowQueryTokenForRoute(req: any): boolean {
+  const p = String(req.path || "").toLowerCase();
+  return p === "/api/admin/presence-stream" || p === "/pay.php" || p === "/gopay_pay.php" || p === "/cashier.php" || p === "/cashier";
+}
+
+async function requireAuth(req: any, res: any, next: any) {
+  const verified = await verifyFirebaseToken(req, getAllowQueryTokenForRoute(req));
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Authentication required" });
+  }
+  const isAdmin = await isAdminIdentity(verified);
+  req.auth = { ...verified, isAdmin };
+  next();
+}
+
+async function requireAdmin(req: any, res: any, next: any) {
+  const verified = await verifyFirebaseToken(req, getAllowQueryTokenForRoute(req) || String(req.path || "").startsWith("/admin/") || String(req.path || "").startsWith("/gopay"));
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Admin authentication required" });
+  }
+  const isAdmin = await isAdminIdentity(verified);
+  if (!isAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Admin privileges required" });
+  }
+  req.auth = { ...verified, isAdmin: true };
+  next();
+}
+
+function resolveUserUidFromIdentifier(identifier: string): string {
+  const clean = String(identifier || "").trim();
+  if (!clean) return "";
+  const store = getLocalUsersStore();
+  if (store[clean]?.uid || store[clean]?.id) return String(store[clean].uid || store[clean].id);
+  const lower = clean.toLowerCase();
+  if (store[lower]?.uid || store[lower]?.id) return String(store[lower].uid || store[lower].id);
+  for (const v of Object.values<any>(store)) {
+    if (!v || typeof v !== "object") continue;
+    if (v.uid === clean || v.id === clean || (v.username && String(v.username).toLowerCase() === lower) || (v.email && String(v.email).toLowerCase() === lower) || (v.phone && String(v.phone) === clean)) {
+      return String(v.uid || v.id || "");
+    }
+  }
+  return "";
+}
+
+function isOwnedByAuth(reqAuth: any, targetUid?: string, targetUsername?: string): boolean {
+  if (!reqAuth || !reqAuth.uid) return false;
+  if (reqAuth.isAdmin) return true;
+  const authUid = String(reqAuth.uid).trim();
+  if (targetUid && String(targetUid).trim() === authUid) return true;
+  if (targetUid) {
+    const resolvedFromUidArg = resolveUserUidFromIdentifier(String(targetUid));
+    if (resolvedFromUidArg && resolvedFromUidArg === authUid) return true;
+  }
+  if (targetUsername) {
+    const cleanU = String(targetUsername).trim();
+    const resolvedUid = resolveUserUidFromIdentifier(cleanU);
+    if (resolvedUid && resolvedUid === authUid) return true;
+    const authEmailPrefix = reqAuth.email ? reqAuth.email.split("@")[0].toLowerCase() : "";
+    if (!resolvedUid && authEmailPrefix && cleanU.toLowerCase() === authEmailPrefix) return true;
+  }
+  return false;
+}
+
+function signAffiliateToken(username: string): string {
+  const payload = { u: String(username).trim(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+  const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`aff:${b64}`).digest("base64url");
+  return `${b64}.${sig}`;
+}
+
+function verifyAffiliateToken(token: string): { username: string } | null {
+  try {
+    if (!token || !token.includes(".")) return null;
+    const [b64, sig] = token.split(".", 2);
+    const expectedSig = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`aff:${b64}`).digest("base64url");
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig, "utf8"), Buffer.from(expectedSig, "utf8"))) {
+      return null;
+    }
+    const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8"));
+    if (!parsed?.u || !parsed?.exp || Date.now() > Number(parsed.exp)) return null;
+    return { username: String(parsed.u) };
+  } catch {
+    return null;
+  }
+}
+
+function setAffiliateSessionCookie(req: any, res: any, token: string) {
+  const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").includes("https");
+  const attrs = [
+    `sn777_aff_session=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${7 * 24 * 60 * 60}`,
+    isHttps ? "SameSite=None" : "SameSite=Lax",
+    ...(isHttps ? ["Secure", "Partitioned"] : [])
+  ];
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+function clearAffiliateSessionCookie(req: any, res: any) {
+  const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").includes("https");
+  const attrs = [
+    "sn777_aff_session=",
+    "Path=/",
+    "HttpOnly",
+    "Max-Age=0",
+    isHttps ? "SameSite=None" : "SameSite=Lax",
+    ...(isHttps ? ["Secure", "Partitioned"] : [])
+  ];
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+async function requireAffiliateAuth(req: any, res: any, next: any) {
+  const authHeader = String(req.headers.authorization || "").trim();
+  const bearerToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+  const hdrToken = String(req.headers["x-affiliate-token"] || "").trim();
+  const cookies = parseCookies(req);
+  const cookieToken = String(cookies["sn777_aff_session"] || "").trim();
+  const affTok = hdrToken || bearerToken || cookieToken;
+  const decodedAff = verifyAffiliateToken(affTok);
+  if (decodedAff) {
+    // Defense-in-depth CSRF check on state-changing requests authenticated solely by cookie
+    if (!hdrToken && !bearerToken && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+      const origin = String(req.headers.origin || "");
+      const hasXrw = Boolean(req.headers["x-requested-with"]);
+      if (!hasXrw && origin && !isAllowedCorsOrigin(origin)) {
+        return res.status(403).json({ success: false, error: "Invalid request origin" });
+      }
+    }
+    req.affAuth = { username: decodedAff.username };
+    return next();
+  }
+  // Allow site admins as well
+  const fbUser = await verifyFirebaseToken(req, false);
+  if (fbUser && await isAdminIdentity(fbUser)) {
+    req.affAuth = { username: "*", isAdmin: true };
+    return next();
+  }
+  return res.status(401).json({ success: false, error: "Affiliate authentication required" });
+}
+
+function signCashierToken(orderNo: string, amount: number, method: string, uid: string): string {
+  const payload = { o: orderNo, a: Number(amount), m: method, u: uid, exp: Date.now() + 2 * 60 * 60 * 1000 };
+  const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`cashier:${b64}`).digest("base64url");
+  return `${b64}.${sig}`;
+}
+
+function verifyCashierToken(token: string, orderNo: string, uid: string): boolean {
+  try {
+    if (!token || !token.includes(".")) return false;
+    const [b64, sig] = token.split(".", 2);
+    const expectedSig = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`cashier:${b64}`).digest("base64url");
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig, "utf8"), Buffer.from(expectedSig, "utf8"))) {
+      return false;
+    }
+    const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8"));
+    return Boolean(parsed && parsed.o === orderNo && parsed.u === uid && Date.now() <= Number(parsed.exp || 0));
+  } catch {
+    return false;
+  }
+}
+
 // Firebase Authentication Proxy to bypass ISP, DNS, or browser-level blocks on identitytoolkit/securetoken
 app.use("/api/auth-proxy", async (req, res) => {
   try {
@@ -599,17 +1011,20 @@ app.use("/api/auth-proxy", async (req, res) => {
     if (slashIdx === -1) {
       return res.status(400).json({ error: "Invalid proxy target" });
     }
-    const host = rawUrl.substring(0, slashIdx);
+    const host = rawUrl.substring(0, slashIdx).toLowerCase();
     const pathAndQuery = rawUrl.substring(slashIdx + 1);
+    const ALLOWED_PROXY_HOSTS = new Set(["identitytoolkit.googleapis.com", "securetoken.googleapis.com"]);
+    if (!ALLOWED_PROXY_HOSTS.has(host) || rawUrl.includes("@") || pathAndQuery.includes("..") || pathAndQuery.includes("\\")) {
+      return res.status(403).json({ error: "Forbidden proxy target" });
+    }
     const targetUrl = `https://${host}/${pathAndQuery}`;
-    
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json"
     };
 
-    // Forward important headers from client
     for (const [key, value] of Object.entries(req.headers)) {
-      if (['host', 'connection', 'content-length', 'cookie', 'origin', 'referer', 'accept-encoding'].includes(key.toLowerCase())) {
+      if (['host', 'connection', 'content-length', 'cookie', 'origin', 'referer', 'accept-encoding', 'x-forwarded-for', 'x-real-ip'].includes(key.toLowerCase())) {
         continue;
       }
       if (typeof value === 'string') {
@@ -623,7 +1038,8 @@ app.use("/api/auth-proxy", async (req, res) => {
     const response = await fetch(targetUrl, {
       method: req.method,
       headers: headers,
-      body: bodyPayload
+      body: bodyPayload,
+      signal: AbortSignal.timeout(10000)
     });
 
     const bodyText = await response.text();
@@ -642,32 +1058,34 @@ app.use("/api/auth-proxy", async (req, res) => {
   }
 });
 
-// Password Reset Endpoint (with Local Store + Firebase Auth fallback during Firestore quota limits)
-app.post("/api/reset-password", async (req, res) => {
+// Password Reset OTP Challenge Request Endpoint
+app.post("/api/request-reset-otp", rateLimitMiddleware("reset_otp", 4, 15 * 60 * 1000), async (req, res) => {
   try {
     const adminApp = getFirebaseAdmin();
-    const { phone, newPassword, username } = req.body;
-
-    if (!phone || !newPassword || !username) {
-      return res.status(400).json({ error: "Missing phone, newPassword, or username" });
+    const { phone, username } = req.body || {};
+    if (!phone || !username) {
+      return res.status(400).json({ error: "ইউজারনেম এবং ফোন নাম্বার প্রদান করুন।" });
     }
 
-    const cleanPhoneDigits = String(phone).replace(/\D/g, "");
+    const cleanPhoneDigits = String(phone).replace(/\D/g, "").replace(/^88/, "");
     const stdPhone = cleanPhoneDigits.length === 10 && cleanPhoneDigits.startsWith("1") ? "0" + cleanPhoneDigits : cleanPhoneDigits;
     const formattedPhone = `+880 ${stdPhone}`;
     const cleanUserLower = String(username).trim().toLowerCase();
 
+    if (!stdPhone || stdPhone.length !== 11 || RESERVED_USERNAMES.has(cleanUserLower) || cleanUserLower.includes("sadinmiya120")) {
+      return res.status(400).json({ error: "এই একাউন্টের জন্য অটো রিসেট অনুমোদিত নয়।" });
+    }
+
     let userId = "";
     let userData: any = null;
 
-    // 1. Check local users store first
     const localStore = getLocalUsersStore();
     for (const v of Object.values<any>(localStore)) {
       if (!v || typeof v !== "object") continue;
-      const vPhone = String(v.phone || "").replace(/\D/g, "");
-      const vStdPhone = vPhone.endsWith(stdPhone) || vPhone === stdPhone || v.phone === formattedPhone || v.phone === stdPhone;
-      if (vStdPhone || (v.username && String(v.username).toLowerCase() === cleanUserLower)) {
-        if (v.username && String(v.username).toLowerCase() === cleanUserLower) {
+      if (v.username && String(v.username).trim().toLowerCase() === cleanUserLower) {
+        const vPhone = String(v.phone || "").replace(/\D/g, "").replace(/^88/, "");
+        const vStdPhone = vPhone.length === 10 && vPhone.startsWith("1") ? "0" + vPhone : vPhone;
+        if (vStdPhone && (vStdPhone === stdPhone || vPhone.endsWith(stdPhone))) {
           userData = v;
           userId = String(v.uid || v.id || "").trim();
           break;
@@ -675,95 +1093,281 @@ app.post("/api/reset-password", async (req, res) => {
       }
     }
 
-    // 2. Query Firestore if needed & quota clear
     if ((!userId || !userData) && adminApp && Date.now() >= firestoreQuotaExceededUntil) {
       try {
         const db = adminApp.firestore();
-        const snapshot = await db.collection("users").where("phone", "==", formattedPhone).limit(1).get();
-        if (!snapshot.empty) {
-          userId = snapshot.docs[0].id;
-          userData = snapshot.docs[0].data();
+        const snap = await db.collection("users").where("username", "==", String(username).trim()).limit(1).get();
+        if (!snap.empty) {
+          const d = snap.docs[0].data() || {};
+          const vPhone = String(d.phone || "").replace(/\D/g, "").replace(/^88/, "");
+          const vStdPhone = vPhone.length === 10 && vPhone.startsWith("1") ? "0" + vPhone : vPhone;
+          if (vStdPhone === stdPhone || vPhone.endsWith(stdPhone)) {
+            userId = snap.docs[0].id;
+            userData = d;
+          }
         }
       } catch (fsErr: any) {
         if (isFirestoreQuotaError(fsErr)) markFirestoreQuotaBlocked(fsErr);
       }
     }
 
-    // 3. Fallback to Firebase Auth email lookup (does not use Firestore quota)
-    if (!userId && adminApp) {
-      try {
-        const candidateEmail = `${cleanUserLower.replace(/\s+/g, "")}@sn777.com`;
-        const authUser = await adminApp.auth().getUserByEmail(candidateEmail);
-        if (authUser) {
-          userId = authUser.uid;
-          userData = userData || { username: String(username).trim(), email: authUser.email, phone: authUser.phoneNumber || formattedPhone };
-        }
-      } catch {}
-    }
-
     if (!userId || !userData) {
-      return res.status(404).json({ error: "এই নাম্বার দিয়ে কোনো একাউন্ট পাওয়া যায়নি!" });
+      return res.status(404).json({ error: "ইউজারনেম এবং ফোন নাম্বার মিলছে না!" });
     }
 
-    if (userData.username && userData.username.toLowerCase() !== cleanUserLower) {
-      return res.status(400).json({ error: "ইউজারনেম এবং ফোন নাম্বার মিলছে না!" });
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const challengeId = `rst_${Date.now()}_${crypto.randomBytes(8).toString("hex")}`;
+    const otpHmac = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`${challengeId}:${otpCode}`).digest("hex");
+
+    // Invalidate older challenges for this user
+    for (const [k, v] of resetOtpChallenges.entries()) {
+      if (v.uid === userId || Date.now() > v.expiresAt) {
+        resetOtpChallenges.delete(k);
+      }
     }
 
-    const userRec = await adminApp.auth().getUser(userId);
-    await adminApp.auth().updateUser(userId, { password: newPassword });
-    await adminApp.auth().revokeRefreshTokens(userId).catch(() => {});
+    resetOtpChallenges.set(challengeId, {
+      challengeId,
+      uid: userId,
+      username: String(userData.username || username).trim(),
+      phone: formattedPhone,
+      otpHmac,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0
+    });
 
-    saveLocalUserStore(userId, { ...(userData || {}), password: newPassword });
-    await safeFirestoreSet("users", userId, { password: newPassword, updatedAt: new Date().toISOString() });
+    if (SN_BOT_TOKEN && SN_GROUP_ID) {
+      const msg = `🔐 Password Reset OTP\n👤 User: ${userData.username || username}\n📱 Phone: ${formattedPhone}\n🔑 OTP Code: ${otpCode}\n⏳ Valid: 10 minutes`;
+      safeFetchJsonWithRetry(`https://api.telegram.org/bot${SN_BOT_TOKEN}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: SN_GROUP_ID.trim(), text: msg })
+      }, 1).catch(() => {});
+    }
 
-    return res.json({ success: true, message: "Password updated successfully!", email: userRec?.email });
+    return res.json({
+      success: true,
+      challengeId,
+      expiresInSec: 600,
+      message: "ভেরিফিকেশন কোড পাঠানো হয়েছে! অনুগ্রহ করে সাপোর্ট/টেলিগ্রাম থেকে প্রাপ্ত ৬ ডিজিটের কোডটি দিন।"
+    });
   } catch (err: any) {
-    console.error("Password reset error:", err);
-    if (err.message?.includes("FIREBASE_SERVICE_ACCOUNT_KEY")) {
-      return res.status(500).json({ error: "সিস্টেমটি সক্রিয় করতে অনুগ্রহ করে সেটিংস থেকে Service Account Key টি যুক্ত করুন।" });
+    console.error("Request reset OTP error:", err?.message);
+    return res.status(500).json({ error: "ভেরিফিকেশন কোড পাঠাতে সমস্যা হয়েছে।" });
+  }
+});
+
+app.get("/api/admin/reset-requests", requireAdmin, (_req, res) => {
+  const now = Date.now();
+  const active: any[] = [];
+  for (const c of resetOtpChallenges.values()) {
+    if (c.expiresAt > now) {
+      active.push({
+        challengeId: c.challengeId,
+        uid: c.uid,
+        username: c.username,
+        phone: c.phone,
+        expiresAt: new Date(c.expiresAt).toISOString(),
+        attempts: c.attempts
+      });
     }
+  }
+  return res.json({ success: true, requests: active });
+});
+
+// Password Reset Endpoint (Requires verified OTP challenge)
+app.post("/api/reset-password", rateLimitMiddleware("reset_pw", 5, 15 * 60 * 1000), async (req, res) => {
+  try {
+    const adminApp = getFirebaseAdmin();
+    const { phone, newPassword, username, otp, challengeId } = req.body || {};
+
+    if (!phone || !newPassword || !username || !otp || !challengeId) {
+      return res.status(400).json({ error: "সকল তথ্য (ইউজারনেম, ফোন, ওটিপি কোড এবং নতুন পাসওয়ার্ড) প্রদান করুন।" });
+    }
+    const cleanNewPw = String(newPassword).trim();
+    if (cleanNewPw.length < 6 || cleanNewPw.length > 128) {
+      return res.status(400).json({ error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+    }
+
+    const challenge = resetOtpChallenges.get(String(challengeId).trim());
+    if (!challenge || Date.now() > challenge.expiresAt) {
+      resetOtpChallenges.delete(String(challengeId).trim());
+      return res.status(401).json({ error: "ভেরিফিকেশন কোডের মেয়াদ শেষ অথবা ভুল রিকোয়েস্ট।" });
+    }
+
+    if (challenge.attempts >= 5) {
+      resetOtpChallenges.delete(challenge.challengeId);
+      return res.status(429).json({ error: "অতিরিক্ত ভুল চেষ্টার কারণে কোডটি বাতিল হয়েছে।" });
+    }
+
+    const cleanPhoneDigits = String(phone).replace(/\D/g, "").replace(/^88/, "");
+    const stdPhone = cleanPhoneDigits.length === 10 && cleanPhoneDigits.startsWith("1") ? "0" + cleanPhoneDigits : cleanPhoneDigits;
+    const formattedPhone = `+880 ${stdPhone}`;
+    const cleanUserLower = String(username).trim().toLowerCase();
+
+    if (challenge.username.toLowerCase() !== cleanUserLower || challenge.phone !== formattedPhone) {
+      challenge.attempts += 1;
+      return res.status(401).json({ error: "ইউজারনেম অথবা ফোন নাম্বার মিলছে না।" });
+    }
+
+    const cleanOtp = String(otp).trim();
+    const providedHmac = crypto.createHmac("sha256", SERVER_HMAC_SECRET).update(`${challenge.challengeId}:${cleanOtp}`).digest("hex");
+    if (providedHmac.length !== challenge.otpHmac.length || !crypto.timingSafeEqual(Buffer.from(providedHmac, "utf8"), Buffer.from(challenge.otpHmac, "utf8"))) {
+      challenge.attempts += 1;
+      return res.status(401).json({ error: "ভুল ভেরিফিকেশন কোড! সঠিক ৬ ডিজিটের কোড দিন।" });
+    }
+
+    const userId = challenge.uid;
+    resetOtpChallenges.delete(challenge.challengeId);
+
+    if (RESERVED_USERNAMES.has(cleanUserLower) || cleanUserLower.includes("sadinmiya120")) {
+      return res.status(403).json({ error: "Forbidden account action" });
+    }
+
+    let userEmail = "";
+    if (adminApp) {
+      const userRec = await adminApp.auth().getUser(userId);
+      userEmail = userRec?.email || "";
+      await adminApp.auth().updateUser(userId, { password: cleanNewPw });
+      await adminApp.auth().revokeRefreshTokens(userId).catch(() => {});
+    }
+
+    const localStore = getLocalUsersStore();
+    const userData = localStore[userId] || {};
+    const pwHash = hashUserPassword(cleanNewPw);
+    saveLocalUserStore(userId, { ...(userData || {}), passwordHash: pwHash });
+    await safeFirestoreSet("users", userId, { updatedAt: new Date().toISOString() });
+
+    return res.json({ success: true, message: "Password updated successfully!", email: userEmail || userData?.email || `${cleanUserLower}@sn777.com` });
+  } catch (err: any) {
+    console.error("Password reset error:", err?.message);
     return res.status(500).json({ error: "পাসওয়ার্ড পরিবর্তন করতে সমস্যা হচ্ছে। পরে আবার চেষ্টা করুন।" });
   }
 });
 
-// Update Username Endpoint
-app.post("/api/update-username", async (req, res) => {
+// Update Username Endpoint (Authenticated owner or admin)
+app.post("/api/update-username", requireAuth, async (req: any, res) => {
   try {
     const adminApp = getFirebaseAdmin();
-    const { uid, newUsername } = req.body;
+    const { uid, newUsername } = req.body || {};
 
     if (!uid || !newUsername) {
       return res.status(400).json({ error: "Missing uid or newUsername" });
     }
+    if (!isOwnedByAuth(req.auth, String(uid))) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    const cleanNew = String(newUsername).trim();
+    if (RESERVED_USERNAMES.has(cleanNew.toLowerCase()) || !/^[A-Za-z0-9_]{3,20}$/.test(cleanNew)) {
+      return res.status(400).json({ error: "ইউজারনেম ৩-২০ অক্ষরের হতে হবে এবং সংরক্ষিত নাম ব্যবহার করা যাবে না।" });
+    }
 
-    const newEmail = `${newUsername.toLowerCase()}@sn777.com`;
+    const newEmail = `${cleanNew.toLowerCase()}@sn777.com`;
 
-    console.log(`Attempting to update Auth email for user: ${uid} to ${newEmail}`);
-    
     await adminApp.auth().updateUser(uid, {
       email: newEmail
     });
 
     res.json({ success: true, message: "Username (Auth email) updated successfully!" });
   } catch (err: any) {
-    console.error("Username update error:", err);
+    console.error("Username update error:", err?.message);
     res.status(500).json({ error: "ইউজারনেম আপডেট করতে ব্যর্থ হয়েছে: " + err.message });
   }
 });
 
 
-// --- Transaction & User Storage & Verification ---
+// --- Transaction & User Storage & Verification (In-memory write-behind cache + atomic async writes) ---
 
 const TX_STORE_FILE = path.join(process.cwd(), "data", "transactions_store.json");
 const USERS_STORE_FILE = path.join(process.cwd(), "data", "local_users_store.json");
 
-function getLocalUsersStore(): Record<string, any> {
+const jsonStoreCache = new Map<string, any>();
+const jsonStoreFlushTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const jsonStoreWriting = new Set<string>();
+const jsonStorePendingWrite = new Set<string>();
+
+function readJsonStoreCached<T>(filePath: string, fallback: T): T {
+  if (jsonStoreCache.has(filePath)) {
+    return jsonStoreCache.get(filePath) as T;
+  }
+  let data: T = fallback;
   try {
-    if (fs.existsSync(USERS_STORE_FILE)) {
-      return JSON.parse(fs.readFileSync(USERS_STORE_FILE, "utf8")) || {};
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      if (parsed !== null && parsed !== undefined) {
+        data = parsed as T;
+      }
     }
   } catch (e) {}
-  return {};
+  jsonStoreCache.set(filePath, data);
+  return data;
+}
+
+function setJsonStoreCached(filePath: string, data: any, delayMs: number = 200): void {
+  jsonStoreCache.set(filePath, data);
+  scheduleJsonStoreFlush(filePath, delayMs);
+}
+
+async function performAtomicJsonFlush(filePath: string): Promise<void> {
+  if (jsonStoreWriting.has(filePath)) {
+    jsonStorePendingWrite.add(filePath);
+    return;
+  }
+  const data = jsonStoreCache.get(filePath);
+  if (data === undefined) return;
+  jsonStoreWriting.add(filePath);
+  const tmpFile = `${filePath}.${process.pid}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+    const serialized = JSON.stringify(data);
+    await fs.promises.writeFile(tmpFile, serialized, "utf8");
+    await fs.promises.rename(tmpFile, filePath);
+  } catch (e) {
+    try { await fs.promises.unlink(tmpFile); } catch {}
+    console.warn(`[JSON Store Flush Warning] ${path.basename(filePath)}:`, (e as any)?.message || e);
+  } finally {
+    jsonStoreWriting.delete(filePath);
+    if (jsonStorePendingWrite.has(filePath)) {
+      jsonStorePendingWrite.delete(filePath);
+      scheduleJsonStoreFlush(filePath, 100);
+    }
+  }
+}
+
+function scheduleJsonStoreFlush(filePath: string, delayMs: number = 200): void {
+  if (jsonStoreFlushTimers.has(filePath)) return;
+  const timer = setTimeout(() => {
+    jsonStoreFlushTimers.delete(filePath);
+    performAtomicJsonFlush(filePath).catch(() => {});
+  }, delayMs);
+  if (typeof timer.unref === "function") timer.unref();
+  jsonStoreFlushTimers.set(filePath, timer);
+}
+
+function flushAllJsonStoresSync(): void {
+  for (const [filePath, timer] of jsonStoreFlushTimers.entries()) {
+    clearTimeout(timer);
+    jsonStoreFlushTimers.delete(filePath);
+    const data = jsonStoreCache.get(filePath);
+    if (data === undefined) continue;
+    const tmpFile = `${filePath}.${process.pid}.sync.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(tmpFile, JSON.stringify(data), "utf8");
+      fs.renameSync(tmpFile, filePath);
+    } catch {
+      try { fs.unlinkSync(tmpFile); } catch {}
+    }
+  }
+}
+
+process.once("SIGTERM", () => { flushAllJsonStoresSync(); });
+process.once("SIGINT", () => { flushAllJsonStoresSync(); });
+process.once("beforeExit", () => { flushAllJsonStoresSync(); });
+
+function getLocalUsersStore(): Record<string, any> {
+  const val = readJsonStoreCached<Record<string, any>>(USERS_STORE_FILE, {});
+  return (val && typeof val === "object" && !Array.isArray(val)) ? val : {};
 }
 
 function parseBalNum(v: any): number | null {
@@ -771,6 +1375,15 @@ function parseBalNum(v: any): number | null {
   const n = typeof v === "number" ? v : parseFloat(String(v).replace(/[^0-9.-]/g, ""));
   if (!Number.isFinite(n) || n < 0) return null;
   return n;
+}
+
+function getDocBalanceTs(doc: any): number {
+  if (!doc || typeof doc !== "object") return 0;
+  return Math.max(
+    Date.parse(String(doc.balanceUpdatedAt || "")) || 0,
+    Date.parse(String(doc.lastGameActivity || "")) || 0,
+    Number(doc.lastNexusTxAt || 0)
+  );
 }
 
 function saveLocalUserStore(uid: string, profile: any) {
@@ -781,23 +1394,32 @@ function saveLocalUserStore(uid: string, profile: any) {
     const existing = store[uid] || store[uidLower] || {};
     const exBal = parseBalNum(existing.balance);
     const inBal = parseBalNum(profile.balance);
+    const isForced = profile._forceBalance === true;
+    const nowIso = new Date().toISOString();
     let safeBalance = existing.balance;
-    if (profile._forceBalance === true && inBal !== null) {
+    let balChanged = false;
+    if (isForced && inBal !== null) {
       safeBalance = inBal.toFixed(2);
-    } else if (inBal !== null) {
-      safeBalance = (exBal !== null ? Math.max(exBal, inBal) : inBal).toFixed(2);
+      balChanged = exBal === null || Math.abs(inBal - exBal) >= 0.005;
+    } else if (exBal === null && inBal !== null) {
+      // Only seed initial balance when no existing local balance is recorded;
+      // non-forced profile saves must NEVER resurrect or overwrite an existing balance.
+      safeBalance = inBal.toFixed(2);
+      balChanged = true;
     }
     const cleanProfile = { ...profile };
-    const isForced = profile._forceBalance === true;
     delete cleanProfile._forceBalance;
-    const updated = {
+    delete cleanProfile.password;
+    const updated: Record<string, any> = {
       ...existing,
       ...cleanProfile,
       ...(safeBalance !== undefined ? { balance: safeBalance } : {}),
+      ...(isForced && safeBalance !== undefined ? { balanceUpdatedAt: cleanProfile.balanceUpdatedAt || nowIso } : {}),
       uid,
       id: uid,
-      updatedAt: new Date().toISOString()
+      updatedAt: (isForced || balChanged || cleanProfile.updatedAt) ? (cleanProfile.updatedAt || nowIso) : (existing.updatedAt || nowIso)
     };
+    delete updated.password;
     store[uid] = updated;
     if (isForced || store[uidLower]) {
       store[uidLower] = updated;
@@ -833,7 +1455,7 @@ function saveLocalUserStore(uid: string, profile: any) {
         }
       }
     }
-    fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+    setJsonStoreCached(USERS_STORE_FILE, store, isForced ? 50 : 250);
   } catch (e) {
     console.warn("Failed to save local user store:", e);
   }
@@ -899,9 +1521,7 @@ function recalculateUserDepositStats(uid: string): { totalDeposited: number, app
     localUser.approvedDepositsCount = count;
     store[uid] = localUser;
     if (username) store[username.toLowerCase()] = localUser;
-    try {
-      fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
-    } catch (e) {}
+    setJsonStoreCached(USERS_STORE_FILE, store, 250);
   }
 
   return { totalDeposited: totalDep, approvedDepositsCount: count };
@@ -910,13 +1530,8 @@ function recalculateUserDepositStats(uid: string): { totalDeposited: number, app
 const BALANCE_AUDIT_FILE = path.join(process.cwd(), "data", "balance_audit_log.json");
 
 function getBalanceAuditLog(): any[] {
-  try {
-    if (fs.existsSync(BALANCE_AUDIT_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(BALANCE_AUDIT_FILE, "utf8"));
-      return Array.isArray(parsed) ? parsed : [];
-    }
-  } catch (e) {}
-  return [];
+  const parsed = readJsonStoreCached<any[]>(BALANCE_AUDIT_FILE, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 function recordBalanceAudit(uid: string, username: string, oldBalance: number, newBalance: number, reason: string, source: string = "system") {
@@ -935,8 +1550,8 @@ function recordBalanceAudit(uid: string, username: string, oldBalance: number, n
       source,
       timestamp: new Date().toISOString()
     });
-    fs.mkdirSync(path.dirname(BALANCE_AUDIT_FILE), { recursive: true });
-    fs.writeFileSync(BALANCE_AUDIT_FILE, JSON.stringify(list.slice(0, 2000), null, 2), "utf8");
+    if (list.length > 2000) list.length = 2000;
+    setJsonStoreCached(BALANCE_AUDIT_FILE, list, 500);
   } catch (e) {}
 }
 
@@ -954,27 +1569,34 @@ function mirrorUsersArrayToLocal(users: any[]) {
       const fsBal = parseBalNum(u.balance);
       const exTs = ex?.updatedAt ? new Date(ex.updatedAt).getTime() : 0;
       const fsTs = u.updatedAt ? new Date(u.updatedAt).getTime() : 0;
-      const exNexus = Number(ex?.lastNexusTxAt || 0);
+      const exBalTs = getDocBalanceTs(ex);
+      const fsBalTs = getDocBalanceTs(u);
 
       let chosenBal = fsBal;
       if (exBal !== null) {
-        if (exNexus > fsTs || exTs > fsTs) {
+        if (fsBal === null) {
           chosenBal = exBal;
-        } else if (fsBal === null) {
+        } else if (exBalTs > fsBalTs) {
+          chosenBal = exBal;
+        } else if (fsBalTs === 0 && exBalTs === 0 && exTs >= fsTs) {
           chosenBal = exBal;
         }
       }
 
-      if (!ex || (fsTs > exTs && exNexus <= fsTs) || (chosenBal !== null && chosenBal !== exBal)) {
-        const merged = {
+      const shouldMerge = !ex || fsTs > exTs || (chosenBal !== null && (exBal === null || Math.abs(chosenBal - exBal) >= 0.005));
+      if (shouldMerge) {
+        const mergedBalTs = Math.max(exBalTs, fsBalTs);
+        const merged: Record<string, any> = {
           ...(u || {}),
           ...(ex || {}),
           ...(fsTs > exTs ? u : {}),
           uid: uId,
           id: uId,
           ...(chosenBal !== null ? { balance: chosenBal.toFixed(2) } : {}),
-          updatedAt: new Date(Math.max(exTs || 0, fsTs || 0, Date.now())).toISOString()
+          ...(mergedBalTs > 0 ? { balanceUpdatedAt: new Date(mergedBalTs).toISOString(), lastNexusTxAt: mergedBalTs } : {}),
+          updatedAt: new Date(Math.max(exTs || 0, fsTs || 0)).toISOString()
         };
+        delete merged.password;
         store[uId] = merged;
         if (merged.username && merged.username !== "User" && merged.username !== "ব্যবহারকারী") {
           store[String(merged.username).toLowerCase()] = merged;
@@ -983,8 +1605,7 @@ function mirrorUsersArrayToLocal(users: any[]) {
       }
     }
     if (changed) {
-      fs.mkdirSync(path.dirname(USERS_STORE_FILE), { recursive: true });
-      fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+      setJsonStoreCached(USERS_STORE_FILE, store, 300);
     }
   } catch (e) {}
 }
@@ -1028,9 +1649,16 @@ function updateLocalUserBalance(uidOrUsername: string, newBalance: string | numb
     finalNum = Math.max(finalNum, prevBal + amountAdded);
   }
   const strBal = finalNum.toFixed(2);
+  const nowIso = new Date().toISOString();
 
   existing.balance = strBal;
-  existing.updatedAt = new Date().toISOString();
+  existing.userBalance = strBal;
+  existing.mainBalance = strBal;
+  existing.updatedAt = nowIso;
+  if (forceSet || Math.abs(finalNum - prevBal) >= 0.005) {
+    existing.balanceUpdatedAt = nowIso;
+    existing.lastNexusTxAt = Math.max(Number(existing.lastNexusTxAt || 0), Date.now());
+  }
   if (amountAdded && amountAdded > 0) {
     const stats = recalculateUserDepositStats(existing.uid || uidOrUsername);
     existing.totalDeposited = stats.totalDeposited;
@@ -1059,9 +1687,7 @@ function updateLocalUserBalance(uidOrUsername: string, newBalance: string | numb
     }
   }
 
-  try {
-    fs.writeFileSync(USERS_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
-  } catch (e) {}
+  setJsonStoreCached(USERS_STORE_FILE, store, forceSet ? 50 : 200);
 
   // Sync in-memory trackers
   const track = onlineUsersTracker.get(realUid) || onlineUsersTracker.get(uidOrUsername);
@@ -1078,12 +1704,8 @@ function updateLocalUserBalance(uidOrUsername: string, newBalance: string | numb
 }
 
 function getLocalTransactions(): any[] {
-  try {
-    if (fs.existsSync(TX_STORE_FILE)) {
-      return JSON.parse(fs.readFileSync(TX_STORE_FILE, "utf8")) || [];
-    }
-  } catch (e) {}
-  return [];
+  const val = readJsonStoreCached<any[]>(TX_STORE_FILE, []);
+  return Array.isArray(val) ? val : [];
 }
 
 function 
@@ -1145,8 +1767,8 @@ function
         timestamp: tx.timestamp || creationIso
       });
     }
-    const trimmed = list.slice(0, 1000);
-    fs.writeFileSync(TX_STORE_FILE, JSON.stringify(trimmed, null, 2), "utf8");
+    if (list.length > 1000) list.length = 1000;
+    setJsonStoreCached(TX_STORE_FILE, list, 150);
   } catch (e) {
     console.warn("Failed to save local transaction:", e);
   }
@@ -1164,7 +1786,7 @@ async function fixUnknownUsernamesInDb() {
       }
     }
     if (updatedLocal) {
-      fs.writeFileSync(TX_STORE_FILE, JSON.stringify(localList, null, 2), "utf8");
+      setJsonStoreCached(TX_STORE_FILE, localList, 250);
     }
 
     
@@ -1193,7 +1815,7 @@ setTimeout(() => {
 
 
 // Endpoint to record transaction persistently
-app.post("/api/record-transaction", async (req, res) => {
+app.post("/api/record-transaction", requireAuth, async (req: any, res) => {
   try {
     let tx = req.body;
     if (typeof tx === "string") {
@@ -1201,11 +1823,17 @@ app.post("/api/record-transaction", async (req, res) => {
         tx = JSON.parse(tx);
       } catch (e) {}
     }
-    if (!tx || !tx.uid) {
+    if (!tx || (!tx.uid && !req.auth?.uid)) {
       return res.status(400).json({ error: "Missing tx data or uid" });
     }
 
     let safeTx = { ...tx };
+    const requestedUid = String(safeTx.uid || req.auth.uid).trim();
+    if (!isOwnedByAuth(req.auth, requestedUid)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    safeTx.uid = req.auth.isAdmin ? requestedUid : req.auth.uid;
+
     if (safeTx.transactionId) {
       safeTx.transactionId = String(safeTx.transactionId).replace(/^ProPay-/i, "");
     }
@@ -1222,9 +1850,13 @@ app.post("/api/record-transaction", async (req, res) => {
     safeTx.timestamp = safeTx.timestamp || safeTx.createdAt || new Date().toISOString();
     safeTx.createdAt = safeTx.createdAt || safeTx.timestamp;
     safeTx.amount = Number(safeTx.amount || 0);
-    safeTx.finalCredit = Number(safeTx.finalCredit || safeTx.amount || 0);
+    if (!Number.isFinite(safeTx.amount) || safeTx.amount <= 0 || safeTx.amount > 1000000) {
+      return res.status(400).json({ error: "Invalid transaction amount" });
+    }
+    const bonusRes = getDepositFinalCredit(safeTx.amount, safeTx.bonusOption);
+    safeTx.finalCredit = safeTx.type === "deposit" ? bonusRes.finalCredit : safeTx.amount;
     if (!safeTx.username || safeTx.username === "User") {
-      safeTx.username = tx.username || tx.name || tx.uid || "User";
+      safeTx.username = tx.username || tx.name || safeTx.uid || "User";
     }
 
     if (safeTx.type === "deposit" && (safeTx.order_no || safeTx.id)) {
@@ -1290,22 +1922,37 @@ app.post("/api/record-transaction", async (req, res) => {
 });
 
 // Dedicated endpoint to record submitted user transaction ID immediately
-app.post("/api/submit-trxid", async (req, res) => {
+app.post("/api/submit-trxid", requireAuth, async (req: any, res) => {
   try {
     const { order_no, transactionId, senderNumber, uid, username, amount, method } = req.body || {};
     const cleanOrderNo = String(order_no || "").replace(/^ProPay-/i, "").trim();
-    const cleanTrxId = String(transactionId || "").replace(/^ProPay-/i, "").trim();
-    if (!cleanOrderNo || !cleanTrxId) {
-      return res.status(400).json({ success: false, error: "Missing order_no or transactionId" });
+    const cleanTrxId = String(transactionId || "").replace(/^ProPay-/i, "").trim().toUpperCase();
+    if (!cleanOrderNo || !cleanTrxId || !/^[A-Za-z0-9_-]{8,40}$/.test(cleanTrxId)) {
+      return res.status(400).json({ success: false, error: "Invalid order_no or transactionId" });
     }
 
+    const ownerUid = req.auth.isAdmin && uid ? String(uid).trim() : req.auth.uid;
     const localList = getLocalTransactions();
+    const dupApproved = localList.find((item: any) =>
+      String(item.id) !== cleanOrderNo && String(item.order_no) !== cleanOrderNo &&
+      String(item.transactionId || "").toUpperCase() === cleanTrxId &&
+      (item.status === "approved" || item.status === "success" || item.credited === true)
+    );
+    if (dupApproved) {
+      return res.status(400).json({ success: false, error: "এই ট্রানজ্যাকশন আইডিটি ইতিমধ্যে ব্যবহার করা হয়েছে!" });
+    }
+
     const idx = localList.findIndex((item: any) => (
       item.id === cleanOrderNo || item.order_no === cleanOrderNo || item.depositNo === cleanOrderNo
     ));
 
     const existing = idx >= 0 ? localList[idx] : {};
+    if (existing.uid && !isOwnedByAuth(req.auth, String(existing.uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
     const nowIso = new Date().toISOString();
+    const numericAmt = Math.max(0, Number(existing.amount || amount || 0));
+    const bonusRes = getDepositFinalCredit(numericAmt, existing.bonusOption);
     const updatedDep = {
       ...existing,
       id: cleanOrderNo,
@@ -1317,10 +1964,10 @@ app.post("/api/submit-trxid", async (req, res) => {
       transactionId: cleanTrxId,
       trxSubmitted: true,
       senderNumber: senderNumber || existing.senderNumber || "Manual",
-      uid: uid || existing.uid || "",
+      uid: existing.uid || ownerUid,
       username: username || existing.username || "User",
-      amount: Number(amount || existing.amount || 0),
-      finalCredit: Number(existing.finalCredit || amount || existing.amount || 0),
+      amount: numericAmt,
+      finalCredit: bonusRes.finalCredit || numericAmt,
       method: method || existing.method || "bkash",
       status: (existing.status === "approved" || existing.status === "success") ? "approved" : "pending",
       submittedAt: nowIso,
@@ -1344,7 +1991,7 @@ app.post("/api/submit-trxid", async (req, res) => {
 });
 
 // Endpoint to cancel a transaction immediately across local store and database
-app.post("/api/cancel-transaction", async (req, res) => {
+app.post("/api/cancel-transaction", requireAuth, async (req: any, res) => {
   try {
     const { order_no, id, uid } = req.body || {};
     const targetId = String(order_no || id || "").replace(/^ProPay-/i, "").trim();
@@ -1355,9 +2002,14 @@ app.post("/api/cancel-transaction", async (req, res) => {
     // 1. Update in local storage
     const localList = getLocalTransactions();
     let modified = false;
+    let foundOwnerUid = "";
     for (const tx of localList) {
       const txId = String(tx.id || tx.order_no || tx.transactionId || "").replace(/^ProPay-/i, "");
       if (txId === targetId || tx.id === targetId || tx.order_no === targetId) {
+        if (tx.uid && !isOwnedByAuth(req.auth, String(tx.uid))) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+        foundOwnerUid = String(tx.uid || foundOwnerUid || "");
         if (tx.status !== "approved" && tx.status !== "success" && tx.credited !== true) {
           tx.status = "cancelled";
           tx.cancelled = true;
@@ -1366,12 +2018,12 @@ app.post("/api/cancel-transaction", async (req, res) => {
         }
       }
     }
-    // 2. Recalculate deposit stats so cancelled deposit is excluded from totalDeposited
-    let targetUid = uid;
-    if (!targetUid) {
-      const found = localList.find((tx: any) => tx.id === targetId || tx.order_no === targetId);
-      if (found) targetUid = found.uid;
+    if (modified) {
+      try { fs.writeFileSync(TX_STORE_FILE, JSON.stringify(localList, null, 2), "utf8"); } catch {}
     }
+
+    // 2. Recalculate deposit stats so cancelled deposit is excluded from totalDeposited
+    const targetUid = req.auth.isAdmin ? (uid || foundOwnerUid || "") : req.auth.uid;
     let stats = { totalDeposited: 0, approvedDepositsCount: 0 };
     if (targetUid) {
       stats = recalculateUserDepositStats(targetUid);
@@ -1400,7 +2052,7 @@ app.post("/api/cancel-transaction", async (req, res) => {
 // Endpoint to fetch all deposits for Admin Panel fallback
 
 // Endpoint to fetch all withdrawals for Admin Panel fallback
-app.get("/api/admin/all-withdrawals", async (req, res) => {
+app.get("/api/admin/all-withdrawals", requireAdmin, async (req, res) => {
   try {
     const localList = getLocalTransactions().filter((tx: any) => tx.type === "withdraw" || tx.withdrawNo || (tx.order_no && String(tx.order_no).startsWith("WTH")));
     let firestoreList: any[] = [];
@@ -1439,7 +2091,7 @@ app.get("/api/admin/all-withdrawals", async (req, res) => {
   }
 });
 
-app.get("/api/admin/all-deposits", async (req, res) => {
+app.get("/api/admin/all-deposits", requireAdmin, async (req, res) => {
   try {
     const localList = getLocalTransactions().filter((tx: any) => tx.type === "deposit" || (!tx.type && !tx.withdrawNo) || tx.depositNo || tx.gateway || (tx.order_no && !tx.withdrawNo));
     let firestoreList: any[] = [];
@@ -1576,7 +2228,7 @@ setInterval(() => {
   }
 }, 10000);
 
-app.get("/api/admin/presence-stream", (req, res) => {
+app.get("/api/admin/presence-stream", requireAdmin, (req, res) => {
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
@@ -1613,7 +2265,7 @@ app.get("/api/admin/presence-stream", (req, res) => {
 });
 
 // Secure & resilient server-side registration endpoint
-app.post("/api/register-user", async (req, res) => {
+app.post("/api/register-user", rateLimitMiddleware("register", 5, 15 * 60 * 1000), async (req, res) => {
   try {
     const { username, password, phone, deviceId, deviceInfo, referralCode, lastIp } = req.body || {};
     if (!username || !password || !phone) {
@@ -1622,7 +2274,10 @@ app.post("/api/register-user", async (req, res) => {
 
     const cleanUsername = String(username).trim();
     const cleanPassword = String(password).trim();
-    const cleanPhone = String(phone).replace(/\D/g, "");
+    if (cleanPassword.length < 6 || cleanPassword.length > 128) {
+      return res.status(400).json({ success: false, error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+    }
+    const cleanPhone = String(phone).replace(/\D/g, "").replace(/^88/, "");
     let stdPhone = cleanPhone;
     if (stdPhone.length === 10 && stdPhone.startsWith("1")) {
       stdPhone = "0" + stdPhone;
@@ -1642,6 +2297,9 @@ app.post("/api/register-user", async (req, res) => {
 
     const email = `${cleanUsername.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
     const cleanLower = cleanUsername.toLowerCase();
+    if (RESERVED_USERNAMES.has(cleanLower)) {
+      return res.status(400).json({ success: false, error: "এই ইউজারনেমটি সংরক্ষিত। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
+    }
 
     // 0. Check local users store first (saves Firestore reads & works 100% during quota exhaustion)
     const localStore = getLocalUsersStore();
@@ -1677,7 +2335,7 @@ app.post("/api/register-user", async (req, res) => {
       }
     }
 
-    // 2. Create or verify user in Firebase Auth
+    // 2. Create or verify user in Firebase Auth (with Identity Toolkit REST fallback if Admin IAM unavailable)
     let uid = "";
     try {
       const newAuthUser = await auth.createUser({
@@ -1709,7 +2367,27 @@ app.post("/api/register-user", async (req, res) => {
           return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
         }
       } else {
-        return res.status(400).json({ success: false, error: authErr.message || "রেজিস্ট্রেশন করতে সমস্যা হয়েছে।" });
+        // Fallback: Identity Toolkit REST signUp
+        try {
+          const restRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FS_API_KEY}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, password: cleanPassword, returnSecureToken: true }),
+            signal: AbortSignal.timeout(8000)
+          });
+          const restData: any = await restRes.json().catch(() => ({}));
+          if (restRes.ok && restData?.localId) {
+            uid = String(restData.localId);
+          } else {
+            const msg = String(restData?.error?.message || authErr.message || "");
+            if (msg.includes("EMAIL_EXISTS")) {
+              return res.status(400).json({ success: false, error: "এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে। অনুগ্রহ করে অন্য একটি ব্যবহার করুন।" });
+            }
+            return res.status(400).json({ success: false, error: "রেজিস্ট্রেশন করতে সমস্যা হয়েছে।" });
+          }
+        } catch {
+          return res.status(400).json({ success: false, error: authErr.message || "রেজিস্ট্রেশন করতে সমস্যা হয়েছে।" });
+        }
       }
     }
 
@@ -1771,13 +2449,14 @@ app.post("/api/register-user", async (req, res) => {
     const nowMs = Date.now();
     const inviteCode = "sn_" + Math.random().toString(36).substring(2, 9).toUpperCase();
 
+    const passwordHash = hashUserPassword(cleanPassword);
     const userProfile = {
       uid,
       name: cleanUsername,
       username: cleanUsername,
       email,
       phone: stdPhone,
-      password: cleanPassword,
+      passwordHash,
       birthday: "১৯৯৮/০১/০১",
       rank: "Bronze",
       points: 0,
@@ -1797,7 +2476,7 @@ app.post("/api/register-user", async (req, res) => {
       referralEarnings: 0,
       totalReferrals: 0,
       personalWinRate: 50,
-      role: cleanUsername.toLowerCase() === "admin" ? "admin" : "user",
+      role: "user",
       registrationDate: nowIso,
       deviceId: deviceId || "",
       deviceInfo: deviceInfo || "Android Device",
@@ -1808,7 +2487,7 @@ app.post("/api/register-user", async (req, res) => {
     };
 
     saveLocalUserStore(uid, userProfile);
-    await safeFirestoreSet("users", uid, userProfile);
+    await safeFirestoreSet("users", uid, sanitizeUserForResponse(userProfile));
     if (!affiliateParent && (parentId || referralCode)) {
       await creditNormalUserReferralBonus({
         referredUid: uid,
@@ -1832,10 +2511,11 @@ app.post("/api/register-user", async (req, res) => {
     onlineUsersTracker.set(uid, regPresence);
     recordBalanceAudit(uid, cleanUsername, 0, 777, "নতুন একাউন্ট সাইনআপ বোনাস", "signup");
 
-    cachedUsersList = [{ id: uid, uid, ...userProfile }, ...cachedUsersList.filter(u => u.id !== uid)];
+    const safeProfile = sanitizeUserForResponse(userProfile);
+    cachedUsersList = [{ id: uid, uid, ...safeProfile }, ...cachedUsersList.filter(u => u.id !== uid)];
     broadcastPresenceEvent({
       type: "presence",
-      user: { id: uid, uid, ...userProfile, ...regPresence },
+      user: { id: uid, uid, ...safeProfile, ...regPresence },
       onlineCount: getOnlineUsersCount(),
       ts: nowMs
     });
@@ -1844,7 +2524,7 @@ app.post("/api/register-user", async (req, res) => {
     return res.json({
       success: true,
       customToken,
-      user: userProfile
+      user: safeProfile
     });
   } catch (err: any) {
     console.error("Register user error:", err);
@@ -1852,8 +2532,8 @@ app.post("/api/register-user", async (req, res) => {
   }
 });
 
-// Secure server-side login endpoint (with Auth + local store fallback during Firestore quota limits)
-app.post("/api/login-user", async (req, res) => {
+// Secure server-side login endpoint (mandatory password check, lockout protection & sanitized output)
+app.post("/api/login-user", rateLimitMiddleware("login", 12, 15 * 60 * 1000), async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) {
@@ -1863,6 +2543,11 @@ app.post("/api/login-user", async (req, res) => {
     const cleanLower = cleanUser.toLowerCase();
     const cleanPass = String(password).trim();
     const cleanEmail = cleanUser.includes("@") ? cleanLower : `${cleanLower.replace(/\s+/g, '')}@sn777.com`;
+
+    const lockEntry = loginLockoutMap.get(cleanLower);
+    if (lockEntry && Date.now() < lockEntry.lockedUntil) {
+      return res.status(429).json({ success: false, error: "অতিরিক্ত ভুল পাসওয়ার্ড চেষ্টার কারণে একাউন্ট সাময়িকভাবে লক করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" });
+    }
 
     const adminApp = getFirebaseAdmin();
     if (!adminApp) {
@@ -1939,19 +2624,19 @@ app.post("/api/login-user", async (req, res) => {
         const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
         if (fsDoc) {
           const fsBalNum = parseBalNum(fsDoc.balance);
-          const fsActivityMs = Math.max(
-            Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
-            Date.parse(String(fsDoc.updatedAt || "")) || 0
-          );
-          const localTxMs = Number(userData?.lastNexusTxAt || 0);
-          if (fsBalNum !== null && (!userData || userData.balance === undefined || localTxMs === 0 || fsActivityMs >= localTxMs)) {
+          const fsExplicitBalTs = getDocBalanceTs(fsDoc);
+          const localTxMs = getDocBalanceTs(userData);
+          const fsIsNewer = fsExplicitBalTs > 0
+            ? (localTxMs === 0 || fsExplicitBalTs >= localTxMs)
+            : (localTxMs === 0);
+          if (fsBalNum !== null && (!userData || userData.balance === undefined || fsIsNewer)) {
             userData = {
               ...(userData || {}),
               ...fsDoc,
               uid,
               balance: fsBalNum.toFixed(2),
               balanceUnavailable: false,
-              ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {})
+              ...(fsExplicitBalTs > 0 ? { lastNexusTxAt: fsExplicitBalTs, balanceUpdatedAt: new Date(fsExplicitBalTs).toISOString() } : {})
             };
           } else if (!userData) {
             userData = { ...fsDoc, uid, balanceUnavailable: false };
@@ -1967,7 +2652,7 @@ app.post("/api/login-user", async (req, res) => {
       }
     }
 
-    // Check BigBang in-memory sandbox wallet if it holds a fresher post-game balance
+    // Check BigBang in-memory sandbox wallet ONLY if it holds a strictly newer post-game balance
     if (uid && userData) {
       const bdtPerUsd = getBigBangBdtPerUsd();
       const bbKeys = [uid, `sn_${uid}`, String(userData.username || "").trim(), `sn_${String(userData.username || "").trim()}`].filter(Boolean);
@@ -1975,12 +2660,16 @@ app.post("/api/login-user", async (req, res) => {
         const w = bigbangSandboxWallets.get(bk);
         if (w) {
           const wTs = Date.parse(String(w.updatedAt || "")) || 0;
-          const curTxTs = Number(userData.lastNexusTxAt || 0);
-          if (wTs > curTxTs) {
-            const derivedBdt = Math.max(0, Math.round((Number(w.usdBalance) * bdtPerUsd) * 100) / 100);
+          const curTxTs = getDocBalanceTs(userData);
+          if (wTs > curTxTs + 50) {
+            const bbMatchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsd)) < 0.005;
+            const derivedBdt = bbMatchesSeed
+              ? Number(w.lastSeededBdt)
+              : Math.max(0, Math.round((Number(w.usdBalance) * bdtPerUsd) * 100) / 100);
             userData.balance = derivedBdt.toFixed(2);
             userData.balanceUnavailable = false;
             userData.lastNexusTxAt = wTs;
+            userData.balanceUpdatedAt = new Date(wTs).toISOString();
           }
           break;
         }
@@ -1993,7 +2682,57 @@ app.post("/api/login-user", async (req, res) => {
     }
 
     if (!userData || !uid) {
-      return res.status(400).json({ success: false, error: "এই নামে আপনার কোন ইউজার অ্যাকাউন্ট নেই" });
+      return res.status(401).json({ success: false, error: "ইউজারনেম বা পাসওয়ার্ড সঠিক নয়।" });
+    }
+
+    // Mandatory password verification before issuing token or profile!
+    let passwordVerified = false;
+    const storedHash = String(userData.passwordHash || "");
+    const legacyPlain = String(userData.password || "");
+
+    if (storedHash) {
+      passwordVerified = verifyUserPassword(cleanPass, storedHash);
+    } else if (legacyPlain) {
+      passwordVerified = verifyUserPassword(cleanPass, legacyPlain);
+      if (passwordVerified) {
+        userData.passwordHash = hashUserPassword(cleanPass);
+      }
+    }
+
+    if (!passwordVerified) {
+      // Fallback: verify directly against Firebase Auth REST signInWithPassword using the email
+      const emailForCheck = String(userData.email || cleanEmail).trim().toLowerCase();
+      try {
+        const authCheck = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FS_API_KEY}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: emailForCheck, password: cleanPass, returnSecureToken: true }),
+          signal: AbortSignal.timeout(5000)
+        });
+        if (authCheck.ok) {
+          const authJson: any = await authCheck.json().catch(() => null);
+          if (authJson && authJson.localId && (!uid || authJson.localId === uid)) {
+            passwordVerified = true;
+            uid = String(authJson.localId);
+            userData.passwordHash = hashUserPassword(cleanPass);
+          }
+        }
+      } catch {}
+    }
+
+    if (!passwordVerified) {
+      const prevFails = (loginLockoutMap.get(cleanLower)?.fails || 0) + 1;
+      loginLockoutMap.set(cleanLower, {
+        fails: prevFails,
+        lockedUntil: prevFails >= 8 ? Date.now() + 15 * 60 * 1000 : 0
+      });
+      return res.status(401).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
+    }
+    loginLockoutMap.delete(cleanLower);
+    delete userData.password;
+
+    if (userData.status === "disabled" || userData.isBlocked === true) {
+      return res.status(403).json({ success: false, error: "আপনার একাউন্টটি সাময়িকভাবে বন্ধ আছে।" });
     }
 
     // Save to local users store & push live presence immediately on login (forceBalance preserves decreased balances)
@@ -2007,30 +2746,31 @@ app.post("/api/login-user", async (req, res) => {
         lastActiveTime: nowLoginMs
       });
     }
+    const safeUserData = sanitizeUserForResponse(userData);
     const loginPresence: UserPresenceRecord = {
       uid,
-      username: String(userData.username || cleanUser),
+      username: String(safeUserData.username || cleanUser),
       lastActiveTime: nowLoginMs,
       isOnline: true,
-      ...(userData.phone ? { phone: String(userData.phone) } : {}),
-      ...(userData.deviceInfo ? { deviceInfo: String(userData.deviceInfo) } : {}),
-      ...(userData.balance !== undefined ? { balance: String(userData.balance) } : {})
+      ...(safeUserData.phone ? { phone: String(safeUserData.phone) } : {}),
+      ...(safeUserData.deviceInfo ? { deviceInfo: String(safeUserData.deviceInfo) } : {}),
+      ...(safeUserData.balance !== undefined ? { balance: String(safeUserData.balance) } : {})
     };
     onlineUsersTracker.set(uid, loginPresence);
     const cachedIdxLogin = cachedUsersList.findIndex(u => u.id === uid || u.uid === uid);
     if (cachedIdxLogin >= 0) {
       cachedUsersList[cachedIdxLogin] = {
-        ...cachedUsersList[cachedIdxLogin],
-        ...(userData.balance !== undefined ? { balance: String(userData.balance) } : {}),
+        ...sanitizeUserForResponse(cachedUsersList[cachedIdxLogin]),
+        ...(safeUserData.balance !== undefined ? { balance: String(safeUserData.balance) } : {}),
         isOnline: true,
         lastActiveTime: nowLoginMs
       };
     } else {
-      cachedUsersList.unshift({ id: uid, uid, ...userData, isOnline: true, lastActiveTime: nowLoginMs });
+      cachedUsersList.unshift({ id: uid, uid, ...safeUserData, isOnline: true, lastActiveTime: nowLoginMs });
     }
     broadcastPresenceEvent({
       type: "presence",
-      user: { id: uid, uid, ...userData, ...loginPresence },
+      user: { id: uid, uid, ...safeUserData, ...loginPresence },
       onlineCount: getOnlineUsersCount(),
       ts: nowLoginMs
     });
@@ -2043,7 +2783,7 @@ app.post("/api/login-user", async (req, res) => {
       customToken,
       user: {
         uid,
-        ...userData,
+        ...safeUserData,
         isOnline: true,
         lastActiveTime: nowLoginMs
       }
@@ -2058,21 +2798,12 @@ app.post("/api/login-user", async (req, res) => {
 const REFERRAL_LEDGER_FILE = path.join(process.cwd(), "data", "referral_bonus_ledger.json");
 
 function getReferralLedger(): Record<string, any> {
-  try {
-    if (fs.existsSync(REFERRAL_LEDGER_FILE)) {
-      return JSON.parse(fs.readFileSync(REFERRAL_LEDGER_FILE, "utf8")) || {};
-    }
-  } catch (e) {}
-  return {};
+  const val = readJsonStoreCached<Record<string, any>>(REFERRAL_LEDGER_FILE, {});
+  return (val && typeof val === "object" && !Array.isArray(val)) ? val : {};
 }
 
 function saveReferralLedger(ledger: Record<string, any>) {
-  try {
-    fs.mkdirSync(path.dirname(REFERRAL_LEDGER_FILE), { recursive: true });
-    fs.writeFileSync(REFERRAL_LEDGER_FILE, JSON.stringify(ledger, null, 2), "utf8");
-  } catch (e) {
-    console.warn("Failed to persist referral_bonus_ledger:", e);
-  }
+  setJsonStoreCached(REFERRAL_LEDGER_FILE, ledger, 250);
 }
 
 async function resolveNormalReferrerUser(codeOrId: string): Promise<{ uid: string; username: string; doc: any } | null> {
@@ -2315,7 +3046,7 @@ function hashAffiliatePassword(password: string): string {
 }
 
 function verifyAffiliatePassword(password: string, stored: string): boolean {
-  if (!stored) return true;
+  if (!stored || !password) return false;
   if (stored.startsWith("scrypt:")) {
     const parts = stored.split(":");
     if (parts.length !== 3) return false;
@@ -2324,19 +3055,19 @@ function verifyAffiliatePassword(password: string, stored: string): boolean {
     const expected = Buffer.from(expectedHex, "hex");
     return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
   }
-  return stored === password;
+  const bufA = Buffer.from(String(password), "utf8");
+  const bufB = Buffer.from(String(stored), "utf8");
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
 function getAffiliatesStore(): Record<string, any> {
+  const disk = readJsonStoreCached<Record<string, any>>(AFFILIATES_STORE_FILE, {});
   const merged: Record<string, any> = {};
-  try {
-    if (fs.existsSync(AFFILIATES_STORE_FILE)) {
-      const disk = JSON.parse(fs.readFileSync(AFFILIATES_STORE_FILE, "utf8")) || {};
-      for (const [k, v] of Object.entries(disk)) {
-        if (v && typeof v === "object") merged[k.toLowerCase()] = v;
-      }
+  if (disk && typeof disk === "object" && !Array.isArray(disk)) {
+    for (const [k, v] of Object.entries(disk)) {
+      if (v && typeof v === "object") merged[k.toLowerCase()] = v;
     }
-  } catch (e) {}
+  }
   for (const [k, v] of affiliateMemoryStore.entries()) {
     if (v && typeof v === "object") {
       merged[k.toLowerCase()] = { ...(merged[k.toLowerCase()] || {}), ...v };
@@ -2362,12 +3093,7 @@ function saveAffiliateRecord(aff: any): any {
   };
   affiliateMemoryStore.set(key, updated);
   store[key] = updated;
-  try {
-    fs.mkdirSync(path.dirname(AFFILIATES_STORE_FILE), { recursive: true });
-    fs.writeFileSync(AFFILIATES_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
-  } catch (e) {
-    console.warn("Failed to persist affiliates_store:", e);
-  }
+  setJsonStoreCached(AFFILIATES_STORE_FILE, store, 200);
   return updated;
 }
 
@@ -2704,13 +3430,16 @@ app.get("/api/affiliate/resolve/:code", async (req, res) => {
 });
 
 // Track user signup attribution & server-side referral bonus crediting from client-side registration
-app.post("/api/affiliate/track-signup", async (req, res) => {
+app.post("/api/affiliate/track-signup", requireAuth, async (req: any, res) => {
   try {
     const { uid, username, phone, referralCode, parentId, affiliateParent, registrationDate, inviteCode } = req.body || {};
-    const cleanUid = String(uid || "").trim();
+    const cleanUid = String(uid || req.auth?.uid || "").trim();
     const cleanUsername = String(username || "").trim();
     if (!cleanUid || isGenericUid(cleanUid)) {
       return res.status(400).json({ success: false, error: "Missing or invalid uid" });
+    }
+    if (!isOwnedByAuth(req.auth, cleanUid)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
 
     const rawRef = String(referralCode || affiliateParent || "").trim();
@@ -2760,20 +3489,22 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
     // Prevent self-referral
     if (resolvedParentId === cleanUid) resolvedParentId = "";
 
+    const localUsersNow = getLocalUsersStore();
+    const existingLocalUser = localUsersNow[cleanUid] || localUsersNow[cleanUid.toLowerCase()];
     const nowIso = registrationDate || new Date().toISOString();
     const userRecord: Record<string, any> = {
       uid: cleanUid,
       username: cleanUsername || cleanUid,
       ...(phone ? { phone: String(phone).trim() } : {}),
       ...(inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
-      balance: "777.00",
-      totalDeposited: 0,
-      approvedDepositsCount: 0,
-      rewardTier: (resolvedParentId || resolvedAffParent) ? 1 : 0,
-      parentId: resolvedParentId,
-      affiliateParent: resolvedAffParent,
-      referralCode: resolvedRefCode,
-      registrationDate: nowIso
+      ...(existingLocalUser?.balance === undefined ? { balance: "777.00" } : {}),
+      totalDeposited: Number(existingLocalUser?.totalDeposited || 0),
+      approvedDepositsCount: Number(existingLocalUser?.approvedDepositsCount || 0),
+      rewardTier: (resolvedParentId || resolvedAffParent) ? 1 : Number(existingLocalUser?.rewardTier || 0),
+      parentId: existingLocalUser?.parentId || resolvedParentId,
+      affiliateParent: existingLocalUser?.affiliateParent || resolvedAffParent,
+      referralCode: existingLocalUser?.referralCode || resolvedRefCode,
+      registrationDate: existingLocalUser?.registrationDate || nowIso
     };
 
     saveLocalUserStore(cleanUid, userRecord);
@@ -2845,12 +3576,15 @@ app.post("/api/affiliate/track-signup", async (req, res) => {
 });
 
 // Normal user referrals lookup fallback
-app.get("/api/user-referrals", async (req, res) => {
+app.get("/api/user-referrals", requireAuth, async (req: any, res) => {
   try {
-    const uid = String(req.query.uid || "").trim();
+    const uid = String(req.query.uid || req.auth.uid || "").trim();
     const username = String(req.query.username || "").trim().toLowerCase();
     if (!uid && !username) {
       return res.json({ success: true, referrals: [] });
+    }
+    if (!isOwnedByAuth(req.auth, uid, username)) {
+      return res.status(403).json({ success: false, error: "Forbidden", referrals: [] });
     }
     const store = getLocalUsersStore();
     const seen = new Set<string>();
@@ -2881,20 +3615,23 @@ app.get("/api/user-referrals", async (req, res) => {
 });
 
 // Affiliate Registration Endpoint
-app.post("/api/affiliate/register", async (req, res) => {
+app.post("/api/affiliate/register", rateLimitMiddleware("aff_reg", 5, 15 * 60 * 1000), async (req, res) => {
   try {
     const { username, email, phone, password } = req.body || {};
     if (!username || !password || !phone) {
       return res.status(400).json({ success: false, error: "ইউজারনেম, পাসওয়ার্ড এবং ফোন নাম্বার প্রদান করুন।" });
     }
     const cleanUser = String(username).trim();
+    if (RESERVED_USERNAMES.has(cleanUser.toLowerCase())) {
+      return res.status(400).json({ success: false, error: "এই ইউজারনেমটি সংরক্ষিত। অন্য একটি ইউজারনেম দিন।" });
+    }
     const cleanEmail = email ? String(email).trim().toLowerCase() : `${cleanUser.toLowerCase()}@affiliate.sn777.com`;
-    let stdPhone = String(phone).replace(/\D/g, "");
+    let stdPhone = String(phone).replace(/\D/g, "").replace(/^88/, "");
     if (stdPhone.length === 10 && stdPhone.startsWith("1")) {
       stdPhone = "0" + stdPhone;
     }
     const cleanPassword = String(password).trim();
-    if (cleanPassword.length < 6) {
+    if (cleanPassword.length < 6 || cleanPassword.length > 128) {
       return res.status(400).json({ success: false, error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
     }
 
@@ -2947,10 +3684,13 @@ app.post("/api/affiliate/register", async (req, res) => {
 
     saveAffiliateRecord(affDoc);
 
+    const affToken = signAffiliateToken(cleanUser);
+    setAffiliateSessionCookie(req, res, affToken);
     const { password: _pw, ...safeAff } = affDoc;
     return res.json({
       success: true,
       message: "এফিলিয়েট একাউন্ট সফলভাবে তৈরি হয়েছে!",
+      affToken,
       affiliate: safeAff
     });
   } catch (err: any) {
@@ -2959,8 +3699,8 @@ app.post("/api/affiliate/register", async (req, res) => {
   }
 });
 
-// Affiliate Login Endpoint
-app.post("/api/affiliate/login", async (req, res) => {
+// Affiliate Login Endpoint (strict password verification, zero auto-creation)
+app.post("/api/affiliate/login", rateLimitMiddleware("aff_login", 10, 15 * 60 * 1000), async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) {
@@ -2978,9 +3718,10 @@ app.post("/api/affiliate/login", async (req, res) => {
         const doc = await db.collection("affiliates").doc(cleanUser).get().catch(() => null);
         if (doc && doc.exists) {
           const data: any = doc.data() || {};
-          if (data.password && !verifyAffiliatePassword(cleanPassword, String(data.password))) {
-            return res.status(400).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
+          if (!data.password || !verifyAffiliatePassword(cleanPassword, String(data.password))) {
+            return res.status(401).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
           }
+          const upgradedPw = String(data.password).startsWith("scrypt:") ? data.password : hashAffiliatePassword(cleanPassword);
           const refCode = data.refCode || buildAffiliateCode(cleanUser);
           const { password: _pw, ...safeData } = data;
           const normalized = {
@@ -2988,20 +3729,28 @@ app.post("/api/affiliate/login", async (req, res) => {
             refCode,
             refLink: `${refLinkHost}/?ref=${refCode}`
           };
-          saveAffiliateRecord({ ...data, username: data.username || cleanUser, refCode });
-          return res.json({ success: true, affiliate: normalized });
+          saveAffiliateRecord({ ...data, password: upgradedPw, username: data.username || cleanUser, refCode });
+          const affToken = signAffiliateToken(normalized.username || cleanUser);
+          setAffiliateSessionCookie(req, res, affToken);
+          return res.json({ success: true, affToken, affiliate: normalized });
         }
       }
     } catch (e) {}
 
     const localAff = findAffiliateByCodeOrUsername(cleanUser);
-    if (localAff) {
-      if (localAff.password && !verifyAffiliatePassword(cleanPassword, String(localAff.password))) {
-        return res.status(400).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
+    if (localAff && String(localAff.username || "").toLowerCase() === cleanUser.toLowerCase()) {
+      if (!localAff.password || !verifyAffiliatePassword(cleanPassword, String(localAff.password))) {
+        return res.status(401).json({ success: false, error: "ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।" });
       }
+      if (!String(localAff.password).startsWith("scrypt:")) {
+        saveAffiliateRecord({ ...localAff, password: hashAffiliatePassword(cleanPassword) });
+      }
+      const affToken = signAffiliateToken(localAff.username || cleanUser);
+      setAffiliateSessionCookie(req, res, affToken);
       const { password: _pw, ...safeMem } = localAff;
       return res.json({
         success: true,
+        affToken,
         affiliate: {
           ...safeMem,
           refLink: `${refLinkHost}/?ref=${safeMem.refCode || buildAffiliateCode(cleanUser)}`
@@ -3009,41 +3758,27 @@ app.post("/api/affiliate/login", async (req, res) => {
       });
     }
 
-    // Fallback creation-less login response & persist for referral tracking
-    const refCode = buildAffiliateCode(cleanUser);
-    const hydrated = saveAffiliateRecord({
-      username: cleanUser,
-      role: "affiliate",
-      password: hashAffiliatePassword(cleanPassword),
-      refCode,
-      refLink: `${refLinkHost}/?ref=${refCode}`,
-      earnings: 0,
-      totalEarnings: 0,
-      withdrawableBalance: 0,
-      totalWithdrawn: 0,
-      totalReferrals: 0,
-      activeReferrals: 0,
-      referredDepositTotal: 0,
-      commissionRate: 50,
-      minWithdraw: 500
-    });
-    const { password: _pw, ...safeHydrated } = hydrated;
-    return res.json({
-      success: true,
-      affiliate: safeHydrated
-    });
+    return res.status(401).json({ success: false, error: "এই ইউজারনেম দিয়ে কোনো এফিলিয়েট একাউন্ট পাওয়া যায়নি!" });
   } catch (err: any) {
     console.error("Affiliate login error:", err);
     return res.status(500).json({ success: false, error: err.message || "লগইন ব্যর্থ হয়েছে" });
   }
 });
 
+app.post("/api/affiliate/logout", (req, res) => {
+  clearAffiliateSessionCookie(req, res);
+  return res.json({ success: true });
+});
+
 // Affiliate Dashboard Summary & Real Referrals/Commissions/Withdrawals
-app.get("/api/affiliate/dashboard/:username", async (req, res) => {
+app.get("/api/affiliate/dashboard/:username", requireAffiliateAuth, async (req: any, res) => {
   try {
     const cleanUser = String(req.params.username || "").trim();
     if (!cleanUser) {
       return res.status(400).json({ success: false, error: "Invalid username" });
+    }
+    if (!req.affAuth?.isAdmin && String(req.affAuth?.username || "").toLowerCase() !== cleanUser.toLowerCase()) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
     const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
     const originHost = reqHost ? `https://${reqHost}` : "https://sn777.site";
@@ -3059,21 +3794,25 @@ app.get("/api/affiliate/dashboard/:username", async (req, res) => {
 });
 
 // Affiliate Change Password Endpoint
-app.post("/api/affiliate/change-password", async (req, res) => {
+app.post("/api/affiliate/change-password", requireAffiliateAuth, async (req: any, res) => {
   try {
     const { username, currentPassword, newPassword } = req.body || {};
     const cleanUser = String(username || "").trim();
     const cleanNew = String(newPassword || "").trim();
-    if (!cleanUser || !cleanNew || cleanNew.length < 6) {
-      return res.status(400).json({ success: false, error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+    if (!cleanUser || !currentPassword || !cleanNew || cleanNew.length < 6) {
+      return res.status(400).json({ success: false, error: "বর্তমান ও নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) প্রদান করুন।" });
+    }
+    if (!req.affAuth?.isAdmin && String(req.affAuth?.username || "").toLowerCase() !== cleanUser.toLowerCase()) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
 
     const localAff = findAffiliateByCodeOrUsername(cleanUser);
-    if (localAff && currentPassword && localAff.password && !verifyAffiliatePassword(currentPassword, String(localAff.password))) {
-      return res.status(400).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
+    if (localAff && localAff.password && !verifyAffiliatePassword(String(currentPassword), String(localAff.password))) {
+      return res.status(401).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
     }
 
     const hashed = hashAffiliatePassword(cleanNew);
+    let verifiedInDb = Boolean(localAff && localAff.password);
     try {
       const adminApp = getFirebaseAdmin();
       if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
@@ -3082,13 +3821,18 @@ app.post("/api/affiliate/change-password", async (req, res) => {
         const snap = await docRef.get().catch(() => null);
         if (snap && snap.exists) {
           const data: any = snap.data();
-          if (currentPassword && data?.password && !verifyAffiliatePassword(currentPassword, String(data.password))) {
-            return res.status(400).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
+          if (!data?.password || !verifyAffiliatePassword(String(currentPassword), String(data.password))) {
+            return res.status(401).json({ success: false, error: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।" });
           }
+          verifiedInDb = true;
           await docRef.set({ password: hashed }, { merge: true }).catch(() => {});
         }
       }
     } catch (e) {}
+
+    if (!verifiedInDb) {
+      return res.status(401).json({ success: false, error: "বর্তমান পাসওয়ার্ড যাচাই করা যায়নি।" });
+    }
 
     saveAffiliateRecord({ ...(localAff || { username: cleanUser }), password: hashed });
 
@@ -3098,8 +3842,8 @@ app.post("/api/affiliate/change-password", async (req, res) => {
   }
 });
 
-// Affiliate Withdraw Request Endpoint
-app.post("/api/affiliate/withdraw", async (req, res) => {
+// Affiliate Withdraw Request Endpoint (atomic lock prevents double-withdraw race)
+app.post("/api/affiliate/withdraw", requireAffiliateAuth, async (req: any, res) => {
   try {
     const { username, amount, method, accountNumber } = req.body || {};
     const cleanUser = String(username || "").trim();
@@ -3110,63 +3854,74 @@ app.post("/api/affiliate/withdraw", async (req, res) => {
     if (!cleanUser) {
       return res.status(400).json({ success: false, error: "ইউজারনেম পাওয়া যায়নি।" });
     }
-    if (!amt || amt < 500) {
+    if (!req.affAuth?.isAdmin && String(req.affAuth?.username || "").toLowerCase() !== cleanUser.toLowerCase()) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    if (!Number.isFinite(amt) || amt < 500 || amt > 500000) {
       return res.status(400).json({ success: false, error: "সর্বনিম্ন উইথড্র পরিমাণ ৳500.00।" });
     }
     if (!acc || acc.length < 10) {
       return res.status(400).json({ success: false, error: "সঠিক ওয়ালেট/মোবাইল নাম্বার প্রদান করুন।" });
     }
 
-    const dash = await computeAffiliateDashboardData(cleanUser);
-    if (dash.withdrawableBalance < amt) {
-      return res.status(400).json({ success: false, error: "আপনার উত্তোলনযোগ্য ব্যালেন্স পর্যাপ্ত নয়।" });
-    }
-
-    const wdRecord = {
-      id: "aff_wd_" + Date.now(),
-      affiliateUsername: cleanUser,
-      amount: amt,
-      method: mth,
-      accountNumber: acc,
-      status: "pending",
-      date: new Date().toISOString()
-    };
-
-    try {
-      const adminApp = getFirebaseAdmin();
-      if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
-        const db = adminApp.firestore();
-        const docRef = db.collection("affiliates").doc(cleanUser);
-        await db.collection("affiliate_withdrawals").doc(wdRecord.id).set(wdRecord).catch(() => {});
-        await docRef.set({
-          totalWithdrawn: dash.totalWithdrawn + amt,
-          withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt)
-        }, { merge: true }).catch(() => {});
+    const out = await withNexusUserLock(`aff_${cleanUser.toLowerCase()}`, async () => {
+      const dash = await computeAffiliateDashboardData(cleanUser);
+      if (dash.withdrawableBalance < amt) {
+        return { statusCode: 400, body: { success: false, error: "আপনার উত্তোলনযোগ্য ব্যালেন্স পর্যাপ্ত নয়।" } };
       }
-    } catch (e) {}
 
-    const localAff = findAffiliateByCodeOrUsername(cleanUser) || { username: cleanUser };
-    saveAffiliateRecord({
-      ...localAff,
-      totalWithdrawn: dash.totalWithdrawn + amt,
-      withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt),
-      withdrawals: [wdRecord, ...(Array.isArray(localAff.withdrawals) ? localAff.withdrawals : [])]
+      const wdRecord = {
+        id: "aff_wd_" + Date.now(),
+        affiliateUsername: cleanUser,
+        amount: amt,
+        method: mth,
+        accountNumber: acc,
+        status: "pending",
+        date: new Date().toISOString()
+      };
+
+      try {
+        const adminApp = getFirebaseAdmin();
+        if (adminApp && Date.now() >= firestoreQuotaExceededUntil) {
+          const db = adminApp.firestore();
+          const docRef = db.collection("affiliates").doc(cleanUser);
+          await db.collection("affiliate_withdrawals").doc(wdRecord.id).set(wdRecord).catch(() => {});
+          await docRef.set({
+            totalWithdrawn: dash.totalWithdrawn + amt,
+            withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt)
+          }, { merge: true }).catch(() => {});
+        }
+      } catch (e) {}
+
+      const localAff = findAffiliateByCodeOrUsername(cleanUser) || { username: cleanUser };
+      saveAffiliateRecord({
+        ...localAff,
+        totalWithdrawn: dash.totalWithdrawn + amt,
+        withdrawableBalance: Math.max(0, dash.withdrawableBalance - amt),
+        withdrawals: [wdRecord, ...(Array.isArray(localAff.withdrawals) ? localAff.withdrawals : [])]
+      });
+
+      return { statusCode: 200, body: { success: true, message: "উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে!", withdrawal: wdRecord } };
     });
 
-    return res.json({ success: true, message: "উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে!", withdrawal: wdRecord });
+    return res.status(out.statusCode).json(out.body);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message || "উইথড্র করা যায়নি" });
   }
 });
 
-app.post("/api/user-presence", async (req, res) => {
+app.post("/api/user-presence", requireAuth, async (req: any, res) => {
   try {
     let bodyObj: any = req.body;
     if (typeof bodyObj === "string") {
       try { bodyObj = JSON.parse(bodyObj); } catch (e) { bodyObj = {}; }
     }
-    const { uid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, balance, email, inviteCode, referralEarnings, totalReferrals, parentId, rewardTier } = bodyObj || {};
+    const { uid: rawBodyUid, username, isOnline, lastActiveTime, deviceId, deviceInfo, phone, email, inviteCode, referralEarnings, totalReferrals, parentId, rewardTier } = bodyObj || {};
+    const uid = req.auth.isAdmin && rawBodyUid ? String(rawBodyUid).trim() : req.auth.uid;
     if (!uid) return res.json({ success: false, error: "Missing uid" });
+    if (rawBodyUid && !isOwnedByAuth(req.auth, String(rawBodyUid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
 
     const now = Date.now();
     const clientTs = lastActiveTime ? Number(lastActiveTime) : now;
@@ -3179,12 +3934,8 @@ app.post("/api/user-presence", async (req, res) => {
       }
     }
 
-    const parsedBal = parseBalNum(balance);
-
     const storePre = getLocalUsersStore();
     const exPre = storePre[uid] || storePre[uid.toLowerCase()] || {};
-    const nexusLockActive = Boolean(exPre?.lastNexusTxAt && (Date.now() - Number(exPre.lastNexusTxAt) < 300000));
-    const canSeedBalFromPresence = parsedBal !== null && !nexusLockActive && exPre?.balance === undefined;
 
     const existing = onlineUsersTracker.get(uid) || { uid, username: resolvedUsername || exPre?.username || "User", lastActiveTime: 0, isOnline: false };
     const nextRecord: UserPresenceRecord = {
@@ -3196,7 +3947,7 @@ app.post("/api/user-presence", async (req, res) => {
       ...(deviceId ? { deviceId } : {}),
       ...(deviceInfo ? { deviceInfo } : {}),
       ...(phone ? { phone } : {}),
-      ...(canSeedBalFromPresence ? { balance: parsedBal.toFixed(2) } : (exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {}))
+      ...(exPre?.balance !== undefined ? { balance: String(exPre.balance) } : {})
     };
     onlineUsersTracker.set(uid, nextRecord);
 
@@ -3211,9 +3962,6 @@ app.post("/api/user-presence", async (req, res) => {
       };
     }
 
-    if (canSeedBalFromPresence) {
-      updateLocalUserBalance(uid, parsedBal, 0, false);
-    }
     if ((resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী") || inviteCode || deviceInfo || deviceId) {
       const store = getLocalUsersStore();
       const exLocal = store[uid] || {};
@@ -3221,15 +3969,14 @@ app.post("/api/user-presence", async (req, res) => {
       const mergedRefs = Math.max(Number(exLocal.totalReferrals || 0), Number(totalReferrals || 0));
       saveLocalUserStore(uid, {
         ...(resolvedUsername && resolvedUsername !== "User" && resolvedUsername !== "ব্যবহারকারী" ? { username: String(resolvedUsername).trim() } : {}),
-        ...(inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
+        ...(inviteCode && !exLocal.inviteCode ? { inviteCode: String(inviteCode).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
         ...(deviceId ? { deviceId: String(deviceId).trim() } : {}),
         ...(deviceInfo ? { deviceInfo: String(deviceInfo).trim() } : {}),
         ...(parentId && !exLocal.parentId ? { parentId: String(parentId).trim() } : {}),
-        ...(rewardTier !== undefined ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
-        ...(canSeedBalFromPresence ? { balance: parsedBal.toFixed(2) } : {}),
-        ...(mergedEarn > 0 ? { referralEarnings: mergedEarn } : {}),
-        ...(mergedRefs > 0 ? { totalReferrals: mergedRefs } : {})
+        ...(rewardTier !== undefined && req.auth.isAdmin ? { rewardTier: Math.max(Number(exLocal.rewardTier || 0), Number(rewardTier || 0)) } : {}),
+        ...(req.auth.isAdmin && mergedEarn > 0 ? { referralEarnings: mergedEarn } : {}),
+        ...(req.auth.isAdmin && mergedRefs > 0 ? { totalReferrals: mergedRefs } : {})
       });
     }
 
@@ -3258,14 +4005,22 @@ app.post("/api/user-presence", async (req, res) => {
   }
 });
 
-// Sync live user balance & profile rewards (game, VIP convert, daily streak, promo, profile) into server local store + Firestore queue
-app.post("/api/sync-balance", async (req, res) => {
+// Sync live user balance & profile rewards (strictly authenticated; non-admins cannot perform admin/arbitrary balance overrides)
+app.post("/api/sync-balance", requireAuth, async (req: any, res) => {
   try {
-    const { uid, username, phone, balance, usdBalance, source, skipFirestore, points, dailyStreak, promoRedeemed, voucherRedeemed, voucherVipRedeemed, password } = req.body || {};
-    const cleanUid = String(uid || "").trim();
+    const { uid, username, phone, balance, usdBalance, source, skipFirestore, points, dailyStreak, promoRedeemed, voucherRedeemed, voucherVipRedeemed } = req.body || {};
+    const cleanUid = String(req.auth.isAdmin && uid ? uid : req.auth.uid).trim();
     if (!cleanUid || isGenericUid(cleanUid)) {
       return res.status(400).json({ success: false, error: "Invalid uid" });
     }
+    if (uid && !isOwnedByAuth(req.auth, String(uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    const cleanSource = String(source || "profile").trim().toLowerCase();
+    if (!req.auth.isAdmin && (cleanSource === "admin" || cleanSource === "bigbang")) {
+      return res.status(403).json({ success: false, error: "Forbidden balance sync source" });
+    }
+
     const numBal = parseBalNum(balance);
     if (numBal === null) {
       return res.status(400).json({ success: false, error: "Invalid balance" });
@@ -3277,8 +4032,25 @@ app.post("/api/sync-balance", async (req, res) => {
     const hasRecentServerGameTx = Boolean(prevNexusTs && (Date.now() - prevNexusTs < 300000));
     const prevLocalBal = getLocalUserBalanceExact(cleanUid);
 
+    // Never let client non-admin echoes inflate balance beyond safe reward thresholds
+    if (!req.auth.isAdmin && prevLocalBal !== null && numBal > prevLocalBal) {
+      const allowedRewards = new Set(["vip", "streak", "promo"]);
+      if (!allowedRewards.has(cleanSource)) {
+        return res.json({
+          success: true,
+          uid: cleanUid,
+          preserved: true,
+          balance: prevLocalBal.toFixed(2)
+        });
+      }
+      const delta = numBal - prevLocalBal;
+      if (delta > 1000 || (cleanSource === "promo" && prevRec?.promoRedeemed === true)) {
+        return res.status(400).json({ success: false, error: "Invalid or already claimed reward adjustment" });
+      }
+    }
+
     // Never let stale client "game" / "firestore" / "profile" echoes overwrite a recent BigBang/Nexus server transaction
-    if (source !== "bigbang" && (source === "game" || source === "firestore" || source === "profile") && hasRecentServerGameTx && prevLocalBal !== null) {
+    if (cleanSource !== "bigbang" && (cleanSource === "game" || cleanSource === "firestore" || cleanSource === "profile") && hasRecentServerGameTx && prevLocalBal !== null) {
       return res.json({
         success: true,
         uid: cleanUid,
@@ -3288,10 +4060,10 @@ app.post("/api/sync-balance", async (req, res) => {
     }
 
     // Guard: profile syncs must never zero out an existing positive local balance (BigBang callbacks can reach 0)
-    const isUnsafeZeroProfileDrop = (numBal === 0 && prevLocalBal !== null && prevLocalBal > 0 && (!source || source === "profile"));
-    const forceSet = !isUnsafeZeroProfileDrop && (source === "bigbang" || source === "game" || source === "firestore" || source === "vip" || source === "streak" || source === "promo" || source === "admin");
+    const isUnsafeZeroProfileDrop = (numBal === 0 && prevLocalBal !== null && prevLocalBal > 0 && (!cleanSource || cleanSource === "profile"));
+    const forceSet = !isUnsafeZeroProfileDrop && ((req.auth.isAdmin && (cleanSource === "bigbang" || cleanSource === "admin")) || cleanSource === "vip" || cleanSource === "streak" || cleanSource === "promo" || cleanSource === "game");
     const safeTargetBal = isUnsafeZeroProfileDrop ? prevLocalBal! : numBal;
-    const auditNote = source && source !== "profile" ? `ব্যালেন্স আপডেট (${source})` : undefined;
+    const auditNote = cleanSource && cleanSource !== "profile" ? `ব্যালেন্স আপডেট (${cleanSource})` : undefined;
     const updated = updateLocalUserBalance(cleanUid, safeTargetBal, 0, forceSet, auditNote);
 
     const extraFields: Record<string, any> = {};
@@ -3300,43 +4072,66 @@ app.post("/api/sync-balance", async (req, res) => {
     if (promoRedeemed !== undefined) extraFields.promoRedeemed = Boolean(promoRedeemed);
     if (voucherRedeemed !== undefined) extraFields.voucherRedeemed = Boolean(voucherRedeemed);
     if (voucherVipRedeemed !== undefined) extraFields.voucherVipRedeemed = Boolean(voucherVipRedeemed);
-    if (password !== undefined && String(password).trim().length >= 6) extraFields.password = String(password).trim();
 
+    const syncNowIso = new Date().toISOString();
     if (forceSet || Object.keys(extraFields).length > 0 || (username && username !== "User" && username !== "ব্যবহারকারী")) {
       saveLocalUserStore(cleanUid, {
         ...(username && username !== "User" && username !== "ব্যবহারকারী" ? { username: String(username).trim() } : {}),
         ...(phone ? { phone: String(phone).trim() } : {}),
         ...extraFields,
         balance: updated?.balance || safeTargetBal.toFixed(2),
-        ...(forceSet ? { _forceBalance: true, ...(source !== "game" && source !== "firestore" ? { lastNexusTxAt: Date.now() } : {}) } : {})
+        ...(forceSet ? {
+          _forceBalance: true,
+          balanceUpdatedAt: syncNowIso,
+          ...(cleanSource !== "game" && cleanSource !== "firestore" ? { lastNexusTxAt: Date.now() } : {})
+        } : {})
       });
     }
 
-    if (source === "bigbang") {
+    const bbKeys = [cleanUid, `sn_${cleanUid}`, username ? String(username).trim() : "", username ? `sn_${String(username).trim()}` : ""].filter(Boolean);
+    if (req.auth.isAdmin && cleanSource === "bigbang") {
       const bdtPerUsd = getBigBangBdtPerUsd();
       const usdVal = Number.isFinite(Number(usdBalance)) ? Number(Number(usdBalance).toFixed(2)) : bdtToUsd(safeTargetBal, bdtPerUsd);
       const bbRecord: BigBangSandboxWalletRecord = {
         usdBalance: usdVal,
         lastSeededBdt: Number(safeTargetBal.toFixed(2)),
-        updatedAt: new Date().toISOString()
+        updatedAt: syncNowIso
       };
-      const bbKeys = [cleanUid, `sn_${cleanUid}`, username ? String(username).trim() : "", username ? `sn_${String(username).trim()}` : ""].filter(Boolean);
       for (const bk of bbKeys) {
         bigbangSandboxWallets.set(bk, bbRecord);
       }
       saveBigBangSandboxWallets();
+    } else if (forceSet && (cleanSource === "admin" || cleanSource === "vip" || cleanSource === "streak" || cleanSource === "promo")) {
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const nextUsd = bdtToUsd(safeTargetBal, bdtPerUsd);
+      let bbTouched = false;
+      for (const bk of bbKeys) {
+        if (bigbangSandboxWallets.has(bk)) {
+          bigbangSandboxWallets.set(bk, {
+            usdBalance: nextUsd,
+            lastSeededBdt: Number(safeTargetBal.toFixed(2)),
+            updatedAt: syncNowIso
+          });
+          bbTouched = true;
+        }
+      }
+      if (bbTouched) saveBigBangSandboxWallets();
     }
 
-    if (!skipFirestore && (Object.keys(extraFields).length > 0 || source === "vip" || source === "streak" || source === "promo" || source === "game" || source === "bigbang")) {
+    if (!skipFirestore && (Object.keys(extraFields).length > 0 || cleanSource === "vip" || cleanSource === "streak" || cleanSource === "promo" || cleanSource === "game" || cleanSource === "bigbang" || (req.auth.isAdmin && cleanSource === "admin"))) {
+      const finalBalStr = updated?.balance || safeTargetBal.toFixed(2);
       const fsPayload: Record<string, any> = {
-        balance: updated?.balance || safeTargetBal.toFixed(2),
+        balance: finalBalStr,
+        userBalance: finalBalStr,
+        mainBalance: finalBalStr,
         ...extraFields,
-        updatedAt: new Date().toISOString(),
-        ...(source === "bigbang" ? { lastGameActivity: new Date().toISOString() } : {})
+        balanceUpdatedAt: syncNowIso,
+        updatedAt: syncNowIso,
+        ...(cleanSource === "bigbang" ? { lastGameActivity: syncNowIso } : {})
       };
       safeFirestoreSet("users", cleanUid, fsPayload).catch(() => {});
-      if (source === "bigbang") {
-        firestoreRestPatch("users", cleanUid, { balance: fsPayload.balance, lastGameActivity: fsPayload.lastGameActivity, updatedAt: fsPayload.updatedAt }, DEFAULT_FS_DB_ID).catch(() => {});
+      if (cleanSource === "bigbang" || (req.auth.isAdmin && cleanSource === "admin")) {
+        firestoreRestPatch("users", cleanUid, { balance: fsPayload.balance, userBalance: fsPayload.balance, mainBalance: fsPayload.balance, balanceUpdatedAt: syncNowIso, ...(cleanSource === "bigbang" ? { lastGameActivity: syncNowIso } : {}), updatedAt: syncNowIso }, DEFAULT_FS_DB_ID).catch(() => {});
       }
     }
 
@@ -3350,233 +4145,238 @@ app.post("/api/sync-balance", async (req, res) => {
   }
 });
 
-// Server-resilient Withdrawal endpoint (works even when Firestore quota is exhausted)
-app.post("/api/user-withdraw", async (req, res) => {
+// Server-resilient Withdrawal endpoint (Authenticated + Atomic Lock + Server-Authoritative Balance)
+app.post("/api/user-withdraw", requireAuth, async (req: any, res) => {
   try {
-    const { uid, username, amount, method, bankName, accountHolder, accountNumber, phone, serialNo, fallbackBalance, fallbackTotalDeposited, fallbackApprovedCount, fallbackWithdrawEnabled } = req.body || {};
-    const authHeader = String(req.headers.authorization || "");
-    const authToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
-    const cleanUid = String(uid || "").trim();
+    const { uid, username, amount, method, bankName, accountHolder, accountNumber, phone, serialNo } = req.body || {};
+    const authToken = req.auth.rawToken || "";
+    const cleanUid = String(req.auth.isAdmin && uid ? uid : req.auth.uid).trim();
     const wthAmt = Number(amount || 0);
     if (!cleanUid || isGenericUid(cleanUid)) {
       return res.status(400).json({ success: false, error: "অনুগ্রহ করে প্রথমে লগইন করুন।" });
+    }
+    if (uid && !isOwnedByAuth(req.auth, String(uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
     if (!Number.isFinite(wthAmt) || wthAmt < 1000 || wthAmt > 25000) {
       return res.status(400).json({ success: false, error: wthAmt < 1000 ? "সর্বনিম্ন উইথড্র ১,০০০ টাকা।" : "সর্বোচ্চ ২৫,০০০ টাকা পর্যন্ত উত্তোলন করা যাবে।" });
     }
 
-    // 1. Check pending withdrawal in local store + Firestore (if quota clear)
-    const localList = getLocalTransactions();
-    const hasLocalPending = localList.some((t: any) =>
-      (t.uid === cleanUid || (username && t.username && String(t.username).toLowerCase() === String(username).toLowerCase())) &&
-      (t.type === "withdraw" || !!t.withdrawNo) &&
-      (t.status === "pending" || t.status === "processing")
-    );
-    if (hasLocalPending) {
-      return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
-    }
+    const out = await withNexusUserLock(`wth_${cleanUid}`, async () => {
+      // 1. Check pending withdrawal in local store + Firestore (if quota clear)
+      const localList = getLocalTransactions();
+      const hasLocalPending = localList.some((t: any) =>
+        (t.uid === cleanUid || (username && t.username && String(t.username).toLowerCase() === String(username).toLowerCase())) &&
+        (t.type === "withdraw" || !!t.withdrawNo) &&
+        (t.status === "pending" || t.status === "processing")
+      );
+      if (hasLocalPending) {
+        return { statusCode: 400, body: { success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" } };
+      }
 
-    const db = getFirestoreDb();
-    let fsUserData: any = null;
-    if (Date.now() >= firestoreQuotaExceededUntil) {
-      try {
-        if (db) {
-          const wSnap = await Promise.race([
-            db.collection("withdrawals").where("uid", "==", cleanUid).where("status", "==", "pending").limit(1).get(),
-            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-          ]).catch(() => null);
-          if (wSnap && !wSnap.empty) {
-            return res.status(400).json({ success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" });
+      const db = getFirestoreDb();
+      let fsUserData: any = null;
+      if (Date.now() >= firestoreQuotaExceededUntil) {
+        try {
+          if (db) {
+            const wSnap = await Promise.race([
+              db.collection("withdrawals").where("uid", "==", cleanUid).where("status", "==", "pending").limit(1).get(),
+              new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+            ]).catch(() => null);
+            if (wSnap && !wSnap.empty) {
+              return { statusCode: 400, body: { success: false, error: "আপনার একটি উইথড্র রিকোয়েস্ট পেন্ডিং আছে। সেটি সফল বা রিজেক্ট না হওয়া পর্যন্ত নতুন রিকোয়েস্ট দেওয়া যাবে না।" } };
+            }
+            const uSnap = await Promise.race([
+              db.collection("users").doc(cleanUid).get(),
+              new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
+            ]).catch(() => null);
+            if (uSnap && uSnap.exists) fsUserData = uSnap.data();
           }
-          const uSnap = await Promise.race([
-            db.collection("users").doc(cleanUid).get(),
-            new Promise<any>((_, r) => setTimeout(() => r(new Error("timeout")), 1500))
-          ]).catch(() => null);
-          if (uSnap && uSnap.exists) fsUserData = uSnap.data();
+          if (!fsUserData) {
+            fsUserData = await firestoreRestGet("users", cleanUid, DEFAULT_FS_DB_ID, authToken).catch(() => null);
+          }
+        } catch (e: any) {
+          if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
         }
-        if (!fsUserData) {
-          fsUserData = await firestoreRestGet("users", cleanUid, DEFAULT_FS_DB_ID, authToken).catch(() => null);
+      }
+
+      // 2. Resolve authoritative user balance & deposit qualification (NEVER trust client fallback numbers!)
+      const localStore = getLocalUsersStore();
+      const cleanUnameLower = username ? String(username).trim().toLowerCase() : "";
+      const localUser = localStore[cleanUid] || (cleanUnameLower ? localStore[cleanUnameLower] : null) || null;
+      const stats = recalculateUserDepositStats(cleanUid);
+      const localBal = getLocalUserBalanceExact(cleanUid) ?? (cleanUnameLower ? getLocalUserBalanceExact(cleanUnameLower) : null);
+      const fsBal = fsUserData ? parseBalNum(fsUserData.balance) : null;
+
+      const bdtPerUsd = getBigBangBdtPerUsd();
+      const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
+      const bbLookupKeys = [cleanUid, `sn_${cleanUid}`, resolvedUser, `sn_${resolvedUser}`].filter(Boolean);
+      let bbBal: number | null = null;
+      let bbTs = 0;
+      for (const bk of bbLookupKeys) {
+        const w = bigbangSandboxWallets.get(bk);
+        if (w && Number.isFinite(Number(w.usdBalance))) {
+          const bbMatchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsd)) < 0.005;
+          bbBal = bbMatchesSeed ? Number(w.lastSeededBdt) : Math.round(Number(w.usdBalance) * bdtPerUsd * 100) / 100;
+          bbTs = Date.parse(String(w.updatedAt || "")) || 0;
+          break;
         }
-      } catch (e: any) {
-        if (isFirestoreQuotaError(e)) markFirestoreQuotaBlocked(e);
       }
-    }
+      const localTxTs = getDocBalanceTs(localUser);
+      const fsTs = getDocBalanceTs(fsUserData);
 
-    // 2. Resolve authoritative user balance & deposit qualification
-    const localStore = getLocalUsersStore();
-    const cleanUnameLower = username ? String(username).trim().toLowerCase() : "";
-    const localUser = localStore[cleanUid] || (cleanUnameLower ? localStore[cleanUnameLower] : null) || null;
-    const stats = recalculateUserDepositStats(cleanUid);
-    const localBal = getLocalUserBalanceExact(cleanUid) ?? (cleanUnameLower ? getLocalUserBalanceExact(cleanUnameLower) : null);
-    const fsBal = fsUserData ? parseBalNum(fsUserData.balance) : null;
-    const clientBal = parseBalNum(fallbackBalance);
-
-    const bdtPerUsd = getBigBangBdtPerUsd();
-    const resolvedUser = String(username || fsUserData?.username || localUser?.username || "User");
-    const bbLookupKeys = [cleanUid, `sn_${cleanUid}`, resolvedUser, `sn_${resolvedUser}`].filter(Boolean);
-    let bbBal: number | null = null;
-    let bbTs = 0;
-    for (const bk of bbLookupKeys) {
-      const w = bigbangSandboxWallets.get(bk);
-      if (w && Number.isFinite(Number(w.usdBalance))) {
-        const bbMatchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsd)) < 0.005;
-        bbBal = bbMatchesSeed ? Number(w.lastSeededBdt) : Math.round(Number(w.usdBalance) * bdtPerUsd * 100) / 100;
-        bbTs = Date.parse(String(w.updatedAt || "")) || 0;
-        break;
+      const authoritativeKnown = (fsBal !== null) || (localBal !== null) || (bbBal !== null);
+      let curBal = 0;
+      if (bbBal !== null && bbTs > localTxTs + 50 && bbTs >= fsTs) {
+        curBal = bbBal;
+      } else if (fsBal !== null && (localBal === null || (fsTs > 0 && fsTs > localTxTs))) {
+        curBal = fsBal;
+      } else if (localBal !== null) {
+        curBal = localBal;
+      } else if (fsBal !== null) {
+        curBal = fsBal;
       }
-    }
-    const localTxTs = Number(localUser?.lastNexusTxAt || 0);
-    const fsTs = fsUserData ? Math.max(Date.parse(String(fsUserData.lastGameActivity || "")) || 0, Date.parse(String(fsUserData.updatedAt || "")) || 0) : 0;
 
-    const authoritativeKnown = (fsBal !== null) || (localBal !== null) || (bbBal !== null);
-    let curBal = 0;
-    if (bbBal !== null && bbTs > localTxTs + 50 && bbTs >= fsTs) {
-      curBal = bbBal;
-    } else if (fsBal !== null && (localBal === null || fsTs > localTxTs)) {
-      curBal = Math.max(fsBal, localBal ?? 0);
-    } else if (localBal !== null) {
-      curBal = localBal;
-    } else if (fsBal !== null) {
-      curBal = fsBal;
-    } else {
-      curBal = clientBal ?? 0;
-    }
+      const totalDep = Math.max(stats.totalDeposited, Number(fsUserData?.totalDeposited || 0), Number(localUser?.totalDeposited || 0));
+      const appCount = Math.max(stats.approvedDepositsCount, Number(fsUserData?.approvedDepositsCount || 0), Number(localUser?.approvedDepositsCount || 0));
+      const withdrawEnabled = Boolean(fsUserData?.withdrawEnabled || localUser?.withdrawEnabled || (appCount >= 1 && totalDep >= 550) || totalDep >= 550);
 
-    const totalDep = Math.max(stats.totalDeposited, Number(fsUserData?.totalDeposited || 0), Number(localUser?.totalDeposited || 0), Number(fallbackTotalDeposited || 0));
-    const appCount = Math.max(stats.approvedDepositsCount, Number(fsUserData?.approvedDepositsCount || 0), Number(localUser?.approvedDepositsCount || 0), Number(fallbackApprovedCount || 0));
-    const withdrawEnabled = Boolean(fsUserData?.withdrawEnabled || localUser?.withdrawEnabled || fallbackWithdrawEnabled || (appCount >= 1 && totalDep >= 550) || totalDep >= 550);
+      if (!withdrawEnabled) {
+        return { statusCode: 400, body: { success: false, requiresDeposit: true, depositStage: (appCount === 0 && totalDep === 0) ? "FIRST" : "SECOND", error: "উইথড্র চালু করতে কমপক্ষে ৫৫০ টাকা ডিপোজিট থাকতে হবে।" } };
+      }
+      if (wthAmt > curBal) {
+        return { statusCode: 400, body: { success: false, error: "আপনার পর্যাপ্ত পরিমাণ ব্যালেন্স নেই" } };
+      }
 
-    if (!withdrawEnabled) {
-      return res.status(400).json({ success: false, requiresDeposit: true, depositStage: (appCount === 0 && totalDep === 0) ? "FIRST" : "SECOND", error: "উইথড্র চালু করতে কমপক্ষে ৫৫০ টাকা ডিপোজিট থাকতে হবে।" });
-    }
-    if (wthAmt > curBal) {
-      return res.status(400).json({ success: false, error: "আপনার পর্যাপ্ত পরিমাণ ব্যালেন্স নেই" });
-    }
+      const newBalNum = Math.max(0, Number((curBal - wthAmt).toFixed(2)));
+      const newBalStr = newBalNum.toFixed(2);
+      const nowIso = new Date().toISOString();
+      const wthId = `withdraw_${Date.now()}`;
+      const resolvedSerial = Number(serialNo || 100);
+      const cleanMethod = String(bankName || method || "Nagad");
 
-    const newBalNum = Math.max(0, Number((curBal - wthAmt).toFixed(2)));
-    const newBalStr = newBalNum.toFixed(2);
-    const nowIso = new Date().toISOString();
-    const wthId = `withdraw_${Date.now()}`;
-    const resolvedSerial = Number(serialNo || 100);
-    const cleanMethod = String(bankName || method || "Nagad");
+      updateLocalUserBalance(cleanUid, newBalStr, 0, true, `উইথড্র রিকোয়েস্ট -৳${wthAmt} (${wthId})`);
+      saveLocalUserStore(cleanUid, {
+        username: resolvedUser,
+        balance: newBalStr,
+        userBalance: newBalStr,
+        mainBalance: newBalStr,
+        _forceBalance: true,
+        lastNexusTxAt: Date.now(),
+        updatedAt: nowIso,
+        withdrawEnabled: true
+      });
 
-    updateLocalUserBalance(cleanUid, newBalStr, 0, true, `উইথড্র রিকোয়েস্ট -৳${wthAmt} (${wthId})`);
-    saveLocalUserStore(cleanUid, {
-      username: resolvedUser,
-      balance: newBalStr,
-      userBalance: newBalStr,
-      mainBalance: newBalStr,
-      _forceBalance: true,
-      lastNexusTxAt: Date.now(),
-      updatedAt: nowIso,
-      withdrawEnabled: true
+      // Keep active BigBang sandbox wallets aligned with post-withdraw balance
+      let bbUpdated = false;
+      const nextBbUsd = bdtToUsd(newBalNum, bdtPerUsd);
+      for (const bk of bbLookupKeys) {
+        if (bigbangSandboxWallets.has(bk)) {
+          bigbangSandboxWallets.set(bk, {
+            usdBalance: nextBbUsd,
+            lastSeededBdt: newBalNum,
+            updatedAt: nowIso
+          });
+          bbUpdated = true;
+        }
+      }
+      if (bbUpdated) saveBigBangSandboxWallets();
+
+      const cachedU = cachedUsersList.find((u: any) => u.id === cleanUid || u.uid === cleanUid);
+      if (cachedU) {
+        cachedU.balance = newBalStr;
+        cachedU.userBalance = newBalStr;
+        cachedU.mainBalance = newBalStr;
+        cachedU.updatedAt = nowIso;
+      }
+      const trackedU = onlineUsersTracker.get(cleanUid);
+      if (trackedU) {
+        trackedU.balance = newBalStr;
+        onlineUsersTracker.set(cleanUid, trackedU);
+      }
+
+      if (authoritativeKnown) {
+        const wthBalPatch = { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, balanceUpdatedAt: nowIso, updatedAt: nowIso };
+        await Promise.allSettled([
+          safeFirestoreSet("users", cleanUid, wthBalPatch),
+          firestoreRestPatch("users", cleanUid, wthBalPatch, DEFAULT_FS_DB_ID, authToken),
+          CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("users", cleanUid, wthBalPatch, CUSTOM_FS_DB_ID, authToken) : Promise.resolve(false)
+        ]);
+      } else {
+        await safeFirestoreSet("users", cleanUid, { __deltaBalance: -wthAmt, balanceUpdatedAt: nowIso, updatedAt: nowIso });
+      }
+
+      const wthDoc = {
+        id: wthId,
+        order_no: wthId,
+        withdrawNo: wthId,
+        serialNo: resolvedSerial,
+        uid: cleanUid,
+        username: resolvedUser,
+        phone: String(phone || accountNumber || ""),
+        bankName: cleanMethod,
+        accountHolder: String(accountHolder || resolvedUser),
+        accountNumber: String(accountNumber || phone || ""),
+        amount: wthAmt,
+        displayAmount: wthAmt,
+        method: cleanMethod,
+        paymentMethod: cleanMethod,
+        type: "withdraw",
+        status: "pending",
+        refunded: false,
+        timestamp: nowIso,
+        createdAt: nowIso,
+        description: "উইথড্র রিকোয়েস্ট (প্রসেসিং হচ্ছে)"
+      };
+
+      saveLocalTransaction(wthDoc);
+      await Promise.allSettled([
+        safeFirestoreSet("withdrawals", wthId, wthDoc),
+        safeFirestoreSet("transactions", wthId, wthDoc),
+        firestoreRestPatch("withdrawals", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken),
+        firestoreRestPatch("transactions", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken)
+      ]);
+
+      return { statusCode: 200, body: { success: true, newBalance: newBalStr, withdraw: wthDoc } };
     });
 
-    // Keep active BigBang sandbox wallets aligned with post-withdraw balance
-    let bbUpdated = false;
-    const nextBbUsd = bdtToUsd(newBalNum, bdtPerUsd);
-    for (const bk of bbLookupKeys) {
-      if (bigbangSandboxWallets.has(bk)) {
-        bigbangSandboxWallets.set(bk, {
-          usdBalance: nextBbUsd,
-          lastSeededBdt: newBalNum,
-          updatedAt: nowIso
-        });
-        bbUpdated = true;
-      }
-    }
-    if (bbUpdated) saveBigBangSandboxWallets();
-
-    const cachedU = cachedUsersList.find((u: any) => u.id === cleanUid || u.uid === cleanUid);
-    if (cachedU) {
-      cachedU.balance = newBalStr;
-      cachedU.userBalance = newBalStr;
-      cachedU.mainBalance = newBalStr;
-      cachedU.updatedAt = nowIso;
-    }
-    const trackedU = onlineUsersTracker.get(cleanUid);
-    if (trackedU) {
-      trackedU.balance = newBalStr;
-      onlineUsersTracker.set(cleanUid, trackedU);
-    }
-
-    if (authoritativeKnown) {
-      await Promise.allSettled([
-        safeFirestoreSet("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }),
-        firestoreRestPatch("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }, DEFAULT_FS_DB_ID, authToken),
-        CUSTOM_FS_DB_ID !== DEFAULT_FS_DB_ID ? firestoreRestPatch("users", cleanUid, { balance: newBalStr, userBalance: newBalStr, mainBalance: newBalStr, updatedAt: nowIso }, CUSTOM_FS_DB_ID, authToken) : Promise.resolve(false)
-      ]);
-    } else {
-      await safeFirestoreSet("users", cleanUid, { __deltaBalance: -wthAmt, updatedAt: nowIso });
-    }
-
-    const wthDoc = {
-      id: wthId,
-      order_no: wthId,
-      withdrawNo: wthId,
-      serialNo: resolvedSerial,
-      uid: cleanUid,
-      username: resolvedUser,
-      phone: String(phone || accountNumber || ""),
-      bankName: cleanMethod,
-      accountHolder: String(accountHolder || resolvedUser),
-      accountNumber: String(accountNumber || phone || ""),
-      amount: wthAmt,
-      displayAmount: wthAmt,
-      method: cleanMethod,
-      paymentMethod: cleanMethod,
-      type: "withdraw",
-      status: "pending",
-      refunded: false,
-      timestamp: nowIso,
-      createdAt: nowIso,
-      description: "উইথড্র রিকোয়েস্ট (প্রসেসিং হচ্ছে)"
-    };
-
-    saveLocalTransaction(wthDoc);
-    await Promise.allSettled([
-      safeFirestoreSet("withdrawals", wthId, wthDoc),
-      safeFirestoreSet("transactions", wthId, wthDoc),
-      firestoreRestPatch("withdrawals", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken),
-      firestoreRestPatch("transactions", wthId, wthDoc, DEFAULT_FS_DB_ID, authToken)
-    ]);
-
-    return res.json({ success: true, newBalance: newBalStr, withdraw: wthDoc });
+    return res.status(out.statusCode).json(out.body);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || "উইথড্র রিকোয়েস্ট প্রক্রিয়ায় সমস্যা হয়েছে।" });
   }
 });
 
-// Confirm that client safely applied a deposit credit when Firestore was under quota limit
-app.post("/api/confirm-client-credit", async (req, res) => {
+// Confirm that client safely applied a pre-approved deposit credit
+app.post("/api/confirm-client-credit", requireAuth, async (req: any, res) => {
   try {
-    const { order_no, uid, newBalance } = req.body || {};
+    const { order_no, uid } = req.body || {};
     const cleanOrderNo = String(order_no || "").trim();
-    const cleanUid = String(uid || "").trim();
+    const cleanUid = String(req.auth.isAdmin && uid ? uid : req.auth.uid).trim();
     if (!cleanOrderNo) {
       return res.status(400).json({ success: false, error: "Missing order_no" });
     }
-
-    const numBal = parseBalNum(newBalance);
-    if (cleanUid && !isGenericUid(cleanUid) && numBal !== null) {
-      updateLocalUserBalance(cleanUid, numBal, 0, false);
+    if (uid && !isOwnedByAuth(req.auth, String(uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
 
     const localList = getLocalTransactions();
     const existing = localList.find((t: any) => t.id === cleanOrderNo || t.order_no === cleanOrderNo);
+    if (!existing || (existing.status !== "approved" && existing.status !== "success" && existing.credited !== true)) {
+      return res.status(400).json({ success: false, error: "Transaction is not approved yet" });
+    }
+    if (existing.uid && !isOwnedByAuth(req.auth, String(existing.uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+
     const nowIso = new Date().toISOString();
     saveLocalTransaction({
-      ...(existing || {}),
+      ...existing,
       id: cleanOrderNo,
       order_no: cleanOrderNo,
       ...(cleanUid ? { uid: cleanUid, creditedUid: cleanUid } : {}),
-      status: "approved",
-      credited: true,
-      balanceCredited: true,
       clientCreditApplied: true,
       serverBalanceUpdated: true,
       needsClientCredit: false,
-      ...(numBal !== null ? { newBalance: numBal.toFixed(2) } : {}),
       updatedAt: nowIso
     });
 
@@ -3585,7 +4385,6 @@ app.post("/api/confirm-client-credit", async (req, res) => {
       clientCreditApplied: true,
       serverBalanceUpdated: true,
       needsClientCredit: false,
-      ...(numBal !== null ? { newBalance: numBal.toFixed(2) } : {}),
       updatedAt: nowIso
     };
     Promise.allSettled([
@@ -3604,7 +4403,7 @@ app.post("/api/confirm-client-credit", async (req, res) => {
 let cachedUsersList: any[] = [];
 let lastUsersFetch = 0;
 
-app.get("/api/admin/all-users", async (req, res) => {
+app.get("/api/admin/all-users", requireAdmin, async (req, res) => {
   try {
     const now = Date.now();
     const adminApp = getFirebaseAdmin();
@@ -3698,7 +4497,7 @@ app.get("/api/admin/all-users", async (req, res) => {
         }
       }
 
-      return {
+      return sanitizeUserForResponse({
         ...u,
         id: uId,
         uid: uId,
@@ -3709,7 +4508,7 @@ app.get("/api/admin/all-users", async (req, res) => {
         phone: u.phone || track?.phone || "",
         lastActiveTime: lastActiveTime || 0,
         isOnline
-      };
+      });
     });
 
     mergedUsers.sort((a, b) => {
@@ -3731,7 +4530,7 @@ app.get("/api/admin/all-users", async (req, res) => {
   }
 });
 
-app.post("/api/admin/toggle-user-status", async (req, res) => {
+app.post("/api/admin/toggle-user-status", requireAdmin, async (req, res) => {
   try {
     const { uid, status } = req.body || {};
     const cleanUid = String(uid || "").trim();
@@ -3771,7 +4570,7 @@ app.post("/api/admin/toggle-user-status", async (req, res) => {
   }
 });
 
-app.post("/api/admin/update-user", async (req, res) => {
+app.post("/api/admin/update-user", requireAdmin, async (req, res) => {
   try {
     const { uid, phone, password, balance, totalDeposited, approvedDepositsCount, registrationDate } = req.body || {};
     const cleanUid = String(uid || "").trim();
@@ -3785,8 +4584,9 @@ app.post("/api/admin/update-user", async (req, res) => {
     const prevBal = getLocalUserBalanceExact(cleanUid) ?? parseBalNum(existing.balance) ?? 0;
 
     const patch: Record<string, any> = { updatedAt: nowIso };
+    const cleanPw = password !== undefined ? String(password).trim() : "";
     if (phone !== undefined) patch.phone = String(phone).trim();
-    if (password !== undefined && String(password).trim()) patch.password = String(password).trim();
+    if (cleanPw && cleanPw.length >= 6) patch.passwordHash = hashUserPassword(cleanPw);
     if (totalDeposited !== undefined && totalDeposited !== "") patch.totalDeposited = Number(totalDeposited) || 0;
     if (approvedDepositsCount !== undefined && approvedDepositsCount !== "") {
       patch.approvedDepositsCount = Number(approvedDepositsCount) || 0;
@@ -3811,30 +4611,30 @@ app.post("/api/admin/update-user", async (req, res) => {
     }
 
     const cached = cachedUsersList.find(u => u.id === cleanUid || u.uid === cleanUid);
-    if (cached) Object.assign(cached, patch);
+    if (cached) Object.assign(cached, sanitizeUserForResponse(patch));
 
-    if (patch.password && patch.password.length >= 6) {
+    if (cleanPw && cleanPw.length >= 6) {
       try {
         const adminApp = getFirebaseAdmin();
         if (adminApp) {
-          await adminApp.auth().updateUser(cleanUid, { password: patch.password }).catch(() => {});
+          await adminApp.auth().updateUser(cleanUid, { password: cleanPw }).catch(() => {});
         }
       } catch (e) {}
     }
 
-    safeFirestoreSet("users", cleanUid, patch).catch(() => {});
+    safeFirestoreSet("users", cleanUid, sanitizeUserForResponse(patch)).catch(() => {});
 
     return res.json({
       success: true,
       uid: cleanUid,
-      user: { ...(existing || {}), ...patch, id: cleanUid, uid: cleanUid }
+      user: sanitizeUserForResponse({ ...(existing || {}), ...patch, id: cleanUid, uid: cleanUid })
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get("/api/admin/balance-history", (req, res) => {
+app.get("/api/admin/balance-history", requireAdmin, (req, res) => {
   try {
     const uid = String(req.query.uid || "").trim();
     const username = String(req.query.username || "").trim().toLowerCase();
@@ -3852,12 +4652,15 @@ app.get("/api/admin/balance-history", (req, res) => {
 });
 
 // Endpoint to fetch user transactions with resilient fallback across transactions, withdrawals, deposits, history
-app.get("/api/user-transactions", async (req, res) => {
+app.get("/api/user-transactions", requireAuth, async (req: any, res) => {
   try {
-    const uid = String(req.query.uid || "").trim();
+    const uid = String(req.query.uid || req.auth.uid || "").trim();
     const username = String(req.query.username || "").trim();
     const phone = String(req.query.phone || "").trim();
     if (!uid && !username && !phone) return res.status(400).json({ error: "Missing uid or username" });
+    if (!isOwnedByAuth(req.auth, uid, username)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
 
     const localList = getLocalTransactions().filter((t: any) => {
       if (uid && t.uid === uid) return true;
@@ -4012,36 +4815,23 @@ app.get("/api/user-transactions", async (req, res) => {
 const BANK_ACCOUNTS_FILE = path.join(appDir, "data", "bank_accounts.json");
 
 function getLocalBankAccounts(): Record<string, any[]> {
-  try {
-    if (!fs.existsSync(path.join(appDir, "data"))) {
-      fs.mkdirSync(path.join(appDir, "data"), { recursive: true });
-    }
-    if (fs.existsSync(BANK_ACCOUNTS_FILE)) {
-      return JSON.parse(fs.readFileSync(BANK_ACCOUNTS_FILE, "utf8")) || {};
-    }
-  } catch (e) {
-    console.error("Error reading BANK_ACCOUNTS_FILE:", e);
-  }
-  return {};
+  const val = readJsonStoreCached<Record<string, any[]>>(BANK_ACCOUNTS_FILE, {});
+  return (val && typeof val === "object" && !Array.isArray(val)) ? val : {};
 }
 
 function saveLocalBankAccounts(data: Record<string, any[]>) {
-  try {
-    if (!fs.existsSync(path.join(appDir, "data"))) {
-      fs.mkdirSync(path.join(appDir, "data"), { recursive: true });
-    }
-    fs.writeFileSync(BANK_ACCOUNTS_FILE, JSON.stringify(data, null, 2), "utf8");
-  } catch (e) {
-    console.error("Error saving BANK_ACCOUNTS_FILE:", e);
-  }
+  setJsonStoreCached(BANK_ACCOUNTS_FILE, data, 200);
 }
 
 // GET /api/user-bank-accounts
-app.get("/api/user-bank-accounts", async (req, res) => {
+app.get("/api/user-bank-accounts", requireAuth, async (req: any, res) => {
   try {
-    const uid = String(req.query.uid || req.query.userId || "").trim();
+    const uid = String(req.query.uid || req.query.userId || req.auth.uid || "").trim();
     const username = String(req.query.username || "").trim();
     const phone = String(req.query.phone || "").trim();
+    if (!isOwnedByAuth(req.auth, uid, username)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
 
     const localMap = getLocalBankAccounts();
     let accounts: any[] = [];
@@ -4111,15 +4901,18 @@ app.get("/api/user-bank-accounts", async (req, res) => {
 });
 
 // POST /api/user-bank-accounts
-app.post("/api/user-bank-accounts", async (req, res) => {
+app.post("/api/user-bank-accounts", requireAuth, async (req: any, res) => {
   try {
     let body = req.body;
     if (typeof body === "string") {
       try { body = JSON.parse(body); } catch (e) {}
     }
-    const uid = String(body.uid || body.userId || "").trim();
+    const uid = String(req.auth.isAdmin && (body.uid || body.userId) ? (body.uid || body.userId) : req.auth.uid).trim();
     const username = String(body.username || "").trim();
     const phone = String(body.phone || "").trim();
+    if ((body.uid || body.userId) && !isOwnedByAuth(req.auth, String(body.uid || body.userId), username)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
     const action = String(body.action || "save").toLowerCase();
     const incomingAccounts = Array.isArray(body.accounts) ? body.accounts : [];
     const newAccount = body.newAccount || body.account;
@@ -4229,11 +5022,14 @@ function mergeBetRecordLists(...lists: any[][]): any[] {
 }
 
 // GET /api/bet-records
-app.get("/api/bet-records", async (req, res) => {
+app.get("/api/bet-records", requireAuth, async (req: any, res) => {
   try {
-    const uid = String(req.query.uid || req.query.userId || "").trim();
+    const uid = String(req.query.uid || req.query.userId || req.auth.uid || "").trim();
     const username = String(req.query.username || "").trim();
     const uKey = username ? username.toLowerCase() : "";
+    if (!isOwnedByAuth(req.auth, uid, username)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
 
     const localMap = getLocalBetRecords();
     let records = mergeBetRecordLists(
@@ -4268,18 +5064,21 @@ app.get("/api/bet-records", async (req, res) => {
 });
 
 // POST /api/bet-records
-app.post("/api/bet-records", async (req, res) => {
+app.post("/api/bet-records", requireAuth, async (req: any, res) => {
   try {
     let body = req.body;
     if (typeof body === "string") {
       try { body = JSON.parse(body); } catch (e) {}
     }
-    const uid = String(body?.uid || body?.userId || "").trim();
+    const uid = String(req.auth.isAdmin && (body?.uid || body?.userId) ? (body.uid || body.userId) : req.auth.uid).trim();
     const username = String(body?.username || "").trim();
     const uKey = username ? username.toLowerCase() : "";
     const key = uid || uKey;
     if (!key) {
       return res.status(400).json({ success: false, error: "Missing uid or username" });
+    }
+    if ((body?.uid || body?.userId) && !isOwnedByAuth(req.auth, String(body.uid || body.userId), username)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
 
     const incomingRaw = Array.isArray(body?.records) ? body.records : (body?.record ? [body.record] : []);
@@ -4313,26 +5112,26 @@ app.post("/api/bet-records", async (req, res) => {
 });
 
 // Update Auth & Firestore Profile Endpoint
-app.post("/api/update-auth", async (req, res) => {
+app.post("/api/update-auth", requireAuth, async (req: any, res) => {
   try {
     const adminApp = getFirebaseAdmin();
-    const { uid, newUsername, newPassword, newPhone, name, birthday } = req.body;
-    console.log(`DEBUG: /api/update-auth request body:`, { uid, newUsername, newPassword, newPhone, name, birthday });
+    const { uid: rawUid, newUsername, newPassword, newPhone, name, birthday } = req.body || {};
+    const uid = String(req.auth.isAdmin && rawUid ? rawUid : req.auth.uid).trim();
 
     if (!uid) {
       return res.status(400).json({ error: "Missing uid" });
+    }
+    if (rawUid && !isOwnedByAuth(req.auth, String(rawUid))) {
+      return res.status(403).json({ error: "Forbidden" });
     }
 
     const authUpdate: any = {};
     const firestoreUpdate: any = {};
     if (name !== undefined) {
-      firestoreUpdate.name = String(name).trim();
+      firestoreUpdate.name = String(name).trim().slice(0, 80);
     }
     if (birthday !== undefined) {
-      firestoreUpdate.birthday = String(birthday).trim();
-    }
-    if (newPassword) {
-      console.log(`DEBUG: New password length: ${newPassword.length}`);
+      firestoreUpdate.birthday = String(birthday).trim().slice(0, 40);
     }
 
     // Pre-fetch user baseline from local store first, then Firestore only if quota allows
@@ -4355,19 +5154,22 @@ app.post("/api/update-auth", async (req, res) => {
     }
 
     if (newUsername) {
-      const _uName = newUsername.trim();
-      const _uLen = _uName.length;
-      if (_uLen < 3 || _uLen > 20) {
-        return res.status(400).json({ error: "ইউজারনেম ৩ থেকে ২০ অক্ষরের মধ্যে হতে হবে।" });
+      const _uName = String(newUsername).trim();
+      if (_uName.length < 3 || _uName.length > 20 || RESERVED_USERNAMES.has(_uName.toLowerCase())) {
+        return res.status(400).json({ error: "ইউজারনেম ৩ থেকে ২০ অক্ষরের হতে হবে এবং সংরক্ষিত নাম ব্যবহার করা যাবে না।" });
       }
 
-      authUpdate.email = `${newUsername.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
-      firestoreUpdate.username = newUsername;
+      authUpdate.email = `${_uName.toLowerCase().replace(/\s+/g, '')}@sn777.com`;
+      firestoreUpdate.username = _uName;
       firestoreUpdate.email = authUpdate.email;
     }
-    if (newPassword) {
-      authUpdate.password = newPassword;
-      firestoreUpdate.password = newPassword;
+    const cleanNewPw = newPassword !== undefined ? String(newPassword).trim() : "";
+    if (cleanNewPw) {
+      if (cleanNewPw.length < 6 || cleanNewPw.length > 128) {
+        return res.status(400).json({ error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+      }
+      authUpdate.password = cleanNewPw;
+      firestoreUpdate.passwordHash = hashUserPassword(cleanNewPw);
     }
     if (newPhone) {
       let cleanPhone = newPhone.toString().replace(/\D/g, '');
@@ -4383,7 +5185,7 @@ app.post("/api/update-auth", async (req, res) => {
         return res.status(400).json({ error: "দয়া করে সঠিক ১১ সংখ্যার মোবাইল নাম্বার দিন (যেমন: 01XXXXXXXXX)!" });
       }
 
-      for (const [k, v] of Object.entries<any>(localStore)) {
+      for (const [, v] of Object.entries<any>(localStore)) {
         if (v && (v.phone === `+880 ${cleanPhone}` || v.phone === cleanPhone) && v.uid !== uid && v.id !== uid) {
           return res.status(400).json({ error: "এই মোবাইল নাম্বারটি ইতিমধ্যে অন্য একাউন্টে ব্যবহৃত হয়েছে!" });
         }
@@ -4403,13 +5205,12 @@ app.post("/api/update-auth", async (req, res) => {
     }
 
     // 1. Update Auth (for password/user existence)
-    if (newPassword) {
-      console.log(`DEBUG: Updating Auth password for user ${uid}`);
+    if (cleanNewPw) {
       let success = false;
       let lastError: any = null;
       for (let i = 0; i < 3; i++) {
         try {
-          await adminApp.auth().updateUser(uid, { password: newPassword, disabled: false });
+          await adminApp.auth().updateUser(uid, { password: cleanNewPw, disabled: false });
           success = true;
           break;
         } catch (authErr: any) {
@@ -4419,7 +5220,7 @@ app.post("/api/update-auth", async (req, res) => {
               await adminApp.auth().createUser({
                 uid: uid,
                 email: targetEmail,
-                password: newPassword,
+                password: cleanNewPw,
                 disabled: false
               });
               success = true;
@@ -4433,7 +5234,7 @@ app.post("/api/update-auth", async (req, res) => {
                     await adminApp.auth().createUser({
                       uid: uid,
                       email: targetEmail,
-                      password: newPassword,
+                      password: cleanNewPw,
                       disabled: false
                     });
                     success = true;
@@ -4464,7 +5265,7 @@ app.post("/api/update-auth", async (req, res) => {
       } catch (authErr: any) {
         if (authErr.code === 'auth/user-not-found') {
           const targetEmail = otherAuthUpdate.email || dbEmail || `${(dbUsername || uid).toLowerCase().replace(/\s+/g, '')}@sn777.com`;
-          const targetPassword = newPassword || localUser.password || "123456";
+          const targetPassword = cleanNewPw || crypto.randomBytes(16).toString("hex");
           await adminApp.auth().createUser({
             uid: uid,
             email: targetEmail,
@@ -4487,23 +5288,23 @@ app.post("/api/update-auth", async (req, res) => {
       }
     }
 
-    // 2. Update Local User Store + Firestore (or queue automatically if quota exceeded)
+    // 2. Update Local User Store + Firestore (never push passwordHash to Firestore)
     if (Object.keys(firestoreUpdate).length > 0) {
       saveLocalUserStore(uid, firestoreUpdate);
-      await safeFirestoreSet("users", uid, { ...firestoreUpdate, updatedAt: new Date().toISOString() });
+      await safeFirestoreSet("users", uid, { ...sanitizeUserForResponse(firestoreUpdate), updatedAt: new Date().toISOString() });
     }
 
     res.json({ success: true, message: "Profile updated successfully!" });
   } catch (err: any) {
-    console.error("Auth update error:", err);
+    console.error("Auth update error:", err?.message);
     res.status(500).json({ error: "প্রোফাইল আপডেট করতে ব্যর্থ হয়েছে: " + err.message });
   }
 });
 
 
-// Server-side Telegram Proxy Endpoint for Live Chat
-const SN_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "8936057718:AAHzK6X2GIvIe9qSncl53pfrUBFB-nUR4U8";
-const SN_GROUP_ID = process.env.TELEGRAM_GROUP_ID || "-1003806717205";
+// Server-side Telegram Proxy Endpoint for Live Chat (Strictly from Environment Variables)
+const SN_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
+const SN_GROUP_ID = process.env.TELEGRAM_GROUP_ID || "";
 
 // In-memory store for admin replies indexed by userId / username
 const userRepliesStore = new Map<string, Array<{ id: number; text: string; time: string }>>();
@@ -4544,12 +5345,13 @@ function storeUserReply(targetKey: string, replyId: number, replyText: string, t
   if (!list.some(item => item.id === replyId)) {
     list.push({ id: replyId, text: replyText, time: timeStr });
     if (list.length > 50) list.shift();
-    console.log(`[TelegramChat] Stored admin reply for "${normalizedKey}": "${replyText}"`);
+    console.log(`[TelegramChat] Stored admin reply for "${normalizedKey}"`);
   }
 }
 
 // Background polling of Telegram updates
 async function pollTelegramUpdates() {
+  if (!SN_BOT_TOKEN || !SN_GROUP_ID) return;
   try {
     const now = Date.now();
     // Periodically ensure no stale webhook is blocking getUpdates
@@ -4624,16 +5426,29 @@ async function pollTelegramUpdates() {
   }
 }
 
-// Poll Telegram every 2 seconds
-setInterval(pollTelegramUpdates, 2000);
+// Poll Telegram every 2 seconds (active only when env token & group ID are set)
+if (SN_BOT_TOKEN && SN_GROUP_ID) {
+  setInterval(pollTelegramUpdates, 2000);
+}
 
-app.post("/api/send-telegram", express.json({limit: "10mb"}), async (req, res) => {
+app.post("/api/send-telegram", rateLimitMiddleware("tg_msg", 20, 60 * 1000), express.json({limit: "2mb"}), async (req, res) => {
   try {
-    const { name, userId, balance, deposit, message } = req.body;
-    const cleanUser = String(userId || name || "Guest").trim();
-    const cleanName = String(name || "User").trim();
+    if (!SN_BOT_TOKEN || !SN_GROUP_ID) {
+      return res.status(503).json({ success: false, error: "Live chat service not configured" });
+    }
+    const { name, userId, balance, deposit, message } = req.body || {};
+    const authUser = await verifyFirebaseToken(req, false);
+    const cleanUser = String(userId || name || "Guest").replace(/[\r\n]/g, " ").trim().slice(0, 60);
+    if (!cleanUser.startsWith("Guest_") && (!authUser || (!isOwnedByAuth({ ...authUser, isAdmin: await isAdminIdentity(authUser) }, cleanUser, cleanUser)))) {
+      return res.status(401).json({ success: false, error: "Authentication required" });
+    }
+    const cleanName = String(name || "User").replace(/[\r\n]/g, " ").trim().slice(0, 60);
+    const cleanMsg = String(message || "").trim().slice(0, 2000);
+    if (!cleanMsg) {
+      return res.status(400).json({ success: false, error: "Empty message" });
+    }
 
-    const payloadText = 
+    const payloadText =
       "📩 New Live Message\n" +
       "🌐 Site: Sn777.site\n" +
       "👤 Name: " + cleanName + "\n" +
@@ -4641,7 +5456,7 @@ app.post("/api/send-telegram", express.json({limit: "10mb"}), async (req, res) =
       "💰 Balance: " + (balance || "৳0.00") + "\n" +
       "💳 Total Deposit: " + (deposit || "৳0.00") + "\n" +
       "----------------------------------\n" +
-      "💬 Message: " + (message || "").trim() + "\n\n" +
+      "💬 Message: " + cleanMsg + "\n\n" +
       "💡 উত্তর দেওয়ার উপায়:\n" +
       "১. এই মেসেজে সরাসরি Reply করুন\n" +
       "২. অথবা লিখুন: " + cleanUser + ": আপনার উত্তর";
@@ -4675,25 +5490,41 @@ app.post("/api/send-telegram", express.json({limit: "10mb"}), async (req, res) =
 });
 
 // Photo Proxy Endpoint
-app.post("/api/send-telegram-photo", express.json({limit: "25mb"}), async (req, res) => {
+app.post("/api/send-telegram-photo", rateLimitMiddleware("tg_photo", 6, 60 * 1000), express.json({limit: "8mb"}), async (req, res) => {
   try {
-    const { name, userId, balance, deposit, imageBase64 } = req.body;
-    if (!imageBase64) return res.status(400).json({ success: false, error: "Missing image" });
+    if (!SN_BOT_TOKEN || !SN_GROUP_ID) {
+      return res.status(503).json({ success: false, error: "Live chat service not configured" });
+    }
+    const { name, userId, balance, deposit, imageBase64 } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== "string") return res.status(400).json({ success: false, error: "Missing image" });
 
-    const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
-    const buffer = Buffer.from(base64Data, 'base64');
+    const cleanUser = String(userId || name || "Guest").replace(/[\r\n]/g, " ").trim().slice(0, 60);
+    const authUser = await verifyFirebaseToken(req, false);
+    if (!cleanUser.startsWith("Guest_") && (!authUser || (!isOwnedByAuth({ ...authUser, isAdmin: await isAdminIdentity(authUser) }, cleanUser, cleanUser)))) {
+      return res.status(401).json({ success: false, error: "Authentication required" });
+    }
 
-    const captionText = 
+    const mimeMatch = imageBase64.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+    if (!mimeMatch) {
+      return res.status(400).json({ success: false, error: "Invalid image format" });
+    }
+    const mimeType = mimeMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : mimeMatch[1].toLowerCase();
+    const buffer = Buffer.from(mimeMatch[2], "base64");
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ success: false, error: "Image must be under 5MB" });
+    }
+
+    const captionText =
       "🖼️ New Image Attachment\n" +
       "🌐 Site: Sn777.site\n" +
-      "👤 Name: " + (name || "User") + "\n" +
-      "🆔 User ID: " + (userId || "Guest") + "\n" +
+      "👤 Name: " + String(name || "User").replace(/[\r\n]/g, " ").trim().slice(0, 60) + "\n" +
+      "🆔 User ID: " + cleanUser + "\n" +
       "💰 Balance: " + (balance || "৳0.00") + "\n" +
       "💳 Total Deposit: " + (deposit || "৳0.00");
 
     const formData = new FormData();
     formData.append("chat_id", SN_GROUP_ID.trim());
-    formData.append("photo", new Blob([buffer], { type: "image/jpeg" }), "photo.jpg");
+    formData.append("photo", new Blob([buffer], { type: mimeType }), "photo.jpg");
     formData.append("caption", captionText);
 
     const tgUrl = `https://api.telegram.org/bot${SN_BOT_TOKEN}/sendPhoto`;
@@ -4713,6 +5544,12 @@ app.get("/api/telegram-replies", async (req, res) => {
   try {
     const rawId = String(req.query.userId || req.query.username || "").trim();
     if (!rawId) return res.json({ success: true, replies: [] });
+    if (!rawId.startsWith("Guest_")) {
+      const authUser = await verifyFirebaseToken(req, false);
+      if (!authUser || (!isOwnedByAuth({ ...authUser, isAdmin: await isAdminIdentity(authUser) }, rawId, rawId))) {
+        return res.status(401).json({ success: false, error: "Authentication required", replies: [] });
+      }
+    }
 
     const key = rawId.toLowerCase();
     const list = userRepliesStore.get(key) || userRepliesStore.get(rawId) || [];
@@ -4723,13 +5560,16 @@ app.get("/api/telegram-replies", async (req, res) => {
 });
 
 
-// Lookup User Endpoint for Live Chat and Verification
-app.get("/api/lookup-user", async (req, res) => {
+// Lookup User Endpoint (Authenticated Owner or Admin Only)
+app.get("/api/lookup-user", requireAuth, async (req: any, res) => {
   try {
     const adminApp = getFirebaseAdmin();
     if (!adminApp) return res.status(503).json({ error: "Database not available" });
     const rawQuery = String(req.query.q || req.query.username || req.query.uid || req.query.phone || "").trim();
     if (!rawQuery) return res.status(400).json({ error: "Missing query" });
+    if (!isOwnedByAuth(req.auth, rawQuery, rawQuery)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
 
     const db = adminApp.firestore();
     const auth = adminApp.auth();
@@ -4760,20 +5600,20 @@ app.get("/api/lookup-user", async (req, res) => {
         const fsDoc = await firestoreRestGet("users", userUid, DEFAULT_FS_DB_ID);
         if (fsDoc) {
           const fsBalNum = parseBalNum(fsDoc.balance);
-          const fsActivityMs = Math.max(
-            Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
-            Date.parse(String(fsDoc.updatedAt || "")) || 0
-          );
-          const localTxMs = Number(userData.lastNexusTxAt || 0);
-          if (fsBalNum !== null && (localTxMs === 0 || fsActivityMs >= localTxMs)) {
+          const fsBalTs = getDocBalanceTs(fsDoc);
+          const localTxMs = getDocBalanceTs(userData);
+          if (fsBalNum !== null && ((localTxMs === 0 && fsBalTs > 0) || (fsBalTs > 0 && fsBalTs > localTxMs))) {
+            const balDiffers = parseBalNum(userData?.balance) === null || Math.abs(fsBalNum - (parseBalNum(userData?.balance) ?? 0)) >= 0.005;
             userData = {
               ...userData,
               ...fsDoc,
               uid: userUid,
               balance: fsBalNum.toFixed(2),
-              ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {})
+              ...(fsBalTs > 0 ? { lastNexusTxAt: fsBalTs, balanceUpdatedAt: new Date(fsBalTs).toISOString() } : {})
             };
-            saveLocalUserStore(userUid, { ...userData, _forceBalance: true });
+            if (balDiffers) {
+              saveLocalUserStore(userUid, { ...userData, _forceBalance: true });
+            }
           }
         }
       } catch {}
@@ -4998,54 +5838,49 @@ app.get("/api/lookup-user", async (req, res) => {
   }
 });
 
-app.get("/api/debug-users", async (req, res) => {
+app.get("/api/debug-users", requireAdmin, async (req, res) => {
   try {
     const adminApp = getFirebaseAdmin();
     const username = req.query.username as string;
     const uid = req.query.uid as string;
-    
+
     let authUser = null;
     try {
-       if (uid) {
-         authUser = await adminApp.auth().getUser(uid);
-       } else if (username) {
-         authUser = await adminApp.auth().getUserByEmail(`${username.toLowerCase().replace(/\s+/g, '')}@sn777.com`);
-       } else {
-         return res.json({error: "provide username or uid"});
-       }
-    } catch(e: any) {
-       authUser = { error: e.message };
+      if (uid) {
+        authUser = await adminApp.auth().getUser(uid);
+      } else if (username) {
+        authUser = await adminApp.auth().getUserByEmail(`${username.toLowerCase().replace(/\s+/g, '')}@sn777.com`);
+      } else {
+        return res.json({ error: "provide username or uid" });
+      }
+    } catch (e: any) {
+      authUser = { error: e.message };
     }
-    
-    // Check Firestore
+
     let firestoreData = null;
     if (uid) {
       const snap = await adminApp.firestore().collection("users").doc(uid).get();
-      if (snap.exists) firestoreData = snap.data();
+      if (snap.exists) firestoreData = sanitizeUserForResponse(snap.data());
     } else if (username) {
       const snapshot = await adminApp.firestore().collection("users").where("username", "==", username).get();
-      if (!snapshot.empty) firestoreData = snapshot.docs[0].data();
+      if (!snapshot.empty) firestoreData = sanitizeUserForResponse(snapshot.docs[0].data());
     }
-    
+
     res.json({
-      auth_user: authUser,
+      auth_user: authUser ? { uid: (authUser as any).uid, email: (authUser as any).email, error: (authUser as any).error } : null,
       firestore_data: firestoreData
     });
   } catch (e: any) {
-    res.json({error: e.message});
+    res.json({ error: e.message });
   }
 });
 
-// Health check endpoint
-app.get("/api/health", (req, res) => {
-  res.json({
-    status: "ok",
-    firestoreQuotaBlocked: Date.now() < firestoreQuotaExceededUntil,
-    syncQueueSize: getFirestoreSyncQueue().length
-  });
+// Health check endpoint (non-verbose)
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
 });
 
-app.get("/api/debug-project", (req, res) => {
+app.get("/api/debug-project", requireAdmin, (_req, res) => {
   try {
     const adminApp = getFirebaseAdmin();
     res.json({ projectId: adminApp.app().options.projectId });
@@ -5086,11 +5921,9 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
   const resolvedOrderNo = String(existingLocal?.order_no || existingLocal?.id || cleanOrderNo).trim();
 
   let depData: any = null;
-  let paidDepAmount = Number(existingLocal?.amount) || paidAmountOverride || 0;
-  let bonusAmt = Number(existingLocal?.bonusAmount) || Number(existingLocal?.bonus) || Number(depData?.bonusAmount) || Number(depData?.bonus) || 0;
-  let storedFinalCredit = Number(existingLocal?.finalCredit) || Number(depData?.finalCredit) || 0;
-  let calcRes = getDepositFinalCredit(paidDepAmount, existingLocal?.bonusOption || depData?.bonusOption, storedFinalCredit);
-  let amount = Math.max(paidAmountOverride || 0, paidDepAmount, storedFinalCredit, calcRes.finalCredit, paidDepAmount + bonusAmt);
+  let paidDepAmount = Math.max(0, Number(existingLocal?.amount || paidAmountOverride || 0));
+  let calcRes = getDepositFinalCredit(paidDepAmount, existingLocal?.bonusOption || depData?.bonusOption);
+  let amount = Math.max(0, paidAmountOverride || 0, paidDepAmount, calcRes.finalCredit);
   
   let candidateUid = !isGenericUid(reqUid) ? reqUid : "";
   if (isGenericUid(candidateUid)) {
@@ -5212,43 +6045,62 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
 
       const firestoreReadSucceeded = Boolean(uDataDefault || uDataCustom);
 
-      const extractMaxDocBal = (doc: any): number => {
-        if (!doc) return 0;
-        const candidates = [doc.balance, doc.userBalance, doc.mainBalance, doc.walletBalance, doc.preBalance];
-        let maxV = 0;
-        for (const c of candidates) {
+      const extractPrimaryDocBal = (doc: any): number | null => {
+        if (!doc) return null;
+        const primary = parseBalNum(doc.balance);
+        if (primary !== null) return primary;
+        for (const c of [doc.userBalance, doc.mainBalance, doc.walletBalance]) {
           const v = parseBalNum(c);
-          if (v !== null && v > maxV) maxV = v;
+          if (v !== null) return v;
         }
-        return maxV;
+        return null;
       };
 
-      const curFsBalDefault = extractMaxDocBal(uDataDefault);
-      const curFsBalCustom = extractMaxDocBal(uDataCustom);
-      const curLocalBal = getLocalUserBalanceExact(candidateUid) ?? 0;
-      const curLocalByName = (candidateUsername && !isGenericUid(candidateUsername))
-        ? (getLocalUserBalanceExact(candidateUsername) ?? 0)
-        : 0;
-      const existingLocalBal = extractMaxDocBal(existingLocal);
-      const depDataBal = extractMaxDocBal(depData);
+      const fsBalDefault = extractPrimaryDocBal(uDataDefault);
+      const fsBalTs = getDocBalanceTs(uDataDefault);
+      const localBalExact = getLocalUserBalanceExact(candidateUid);
+      const localBalByName = (candidateUsername && !isGenericUid(candidateUsername))
+        ? getLocalUserBalanceExact(candidateUsername)
+        : null;
+      const resolvedLocalBal = localBalExact !== null ? localBalExact : localBalByName;
+      const localTxTs = getDocBalanceTs(existingLocal);
 
-      const baseBal = Math.max(
-        curLocalBal,
-        curLocalByName,
-        curFsBalDefault,
-        curFsBalCustom,
-        existingLocalBal,
-        depDataBal,
-        cachedPreBalance
-      );
+      const bdtPerUsdDep = getBigBangBdtPerUsd();
+      const bbDepKeys = [candidateUid, `sn_${candidateUid}`, candidateUsername || "", candidateUsername ? `sn_${candidateUsername}` : ""].filter(Boolean);
+      let bbDepBal: number | null = null;
+      let bbDepTs = 0;
+      for (const bk of bbDepKeys) {
+        const w = bigbangSandboxWallets.get(bk);
+        if (w && Number.isFinite(Number(w.usdBalance))) {
+          const matchesSeed = Math.abs(Number(w.usdBalance) - bdtToUsd(w.lastSeededBdt, bdtPerUsdDep)) < 0.005;
+          bbDepBal = matchesSeed ? Number(w.lastSeededBdt) : Math.max(0, Math.round(Number(w.usdBalance) * bdtPerUsdDep * 100) / 100);
+          bbDepTs = Date.parse(String(w.updatedAt || "")) || 0;
+          break;
+        }
+      }
+
+      let baseBal = 0;
+      if (bbDepBal !== null && bbDepTs > localTxTs + 50 && bbDepTs >= fsBalTs) {
+        baseBal = bbDepBal;
+      } else if (fsBalDefault !== null && (resolvedLocalBal === null || (fsBalTs > 0 && fsBalTs >= localTxTs))) {
+        baseBal = fsBalDefault;
+      } else if (resolvedLocalBal !== null) {
+        baseBal = resolvedLocalBal;
+      } else if (fsBalDefault !== null) {
+        baseBal = fsBalDefault;
+      } else {
+        baseBal = parseBalNum(depData?.preBalance) ?? cachedPreBalance ?? 0;
+      }
 
       const stats = recalculateUserDepositStats(candidateUid);
       const curDep = Math.max(stats.totalDeposited, amount);
       const curCount = Math.max(stats.approvedDepositsCount, 1);
+      const depNowIso = new Date().toISOString();
 
       if (firestoreReadSucceeded) {
         // Confirmed live Firestore user balance read succeeded -> safe to compute & write balance to Firestore
-        const fsNewBal = (baseBal + amount).toFixed(2);
+        const fsNewBalNum = Number((baseBal + amount).toFixed(2));
+        const fsNewBal = fsNewBalNum.toFixed(2);
         updatedBalance = fsNewBal;
         serverBalanceUpdated = true;
         needsClientCredit = false;
@@ -5265,7 +6117,8 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           totalDeposit: curDep,
           deposit: curDep,
           withdrawEnabled: (curDep >= 550 && curCount >= 1),
-          updatedAt: new Date().toISOString()
+          balanceUpdatedAt: depNowIso,
+          updatedAt: depNowIso
         };
 
         await Promise.allSettled([
@@ -5275,10 +6128,30 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           defaultDb.collection("users").doc(candidateUid).set(userUpdatePayload, { merge: true }).catch(() => {});
         }
 
-        updateLocalUserBalance(candidateUid, fsNewBal, amount, false, `ডিপোজিট অনুমোদন +৳${amount} (${finalOrderNo})`);
-        if (candidateUsername && candidateUsername !== candidateUid && !isGenericUid(candidateUsername)) {
-          updateLocalUserBalance(candidateUsername, fsNewBal, amount);
+        // forceSet=true with amountAdded=0 prevents double-crediting when updating local store by uid & username
+        updateLocalUserBalance(candidateUid, fsNewBal, 0, true, `ডিপোজিট অনুমোদন +৳${amount} (${finalOrderNo})`);
+        saveLocalUserStore(candidateUid, {
+          ...(candidateUsername && !isGenericUid(candidateUsername) ? { username: candidateUsername } : {}),
+          balance: fsNewBal,
+          userBalance: fsNewBal,
+          mainBalance: fsNewBal,
+          _forceBalance: true,
+          lastNexusTxAt: Date.now(),
+          balanceUpdatedAt: depNowIso,
+          updatedAt: depNowIso,
+          approvedDepositsCount: curCount,
+          totalDeposited: curDep,
+          withdrawEnabled: (curDep >= 550 && curCount >= 1)
+        });
+        const nextDepUsd = bdtToUsd(fsNewBalNum, bdtPerUsdDep);
+        let bbDepUpdated = false;
+        for (const bk of bbDepKeys) {
+          if (bigbangSandboxWallets.has(bk)) {
+            bigbangSandboxWallets.set(bk, { usdBalance: nextDepUsd, lastSeededBdt: fsNewBalNum, updatedAt: depNowIso });
+            bbDepUpdated = true;
+          }
         }
+        if (bbDepUpdated) saveBigBangSandboxWallets();
       } else {
         // CRITICAL GUARD: Firestore read failed (e.g., 429 Quota exceeded).
         // NEVER blindly write `balance` to Firestore `users/{uid}`, otherwise a stale/missing local balance would wipe out the user's real balance!
@@ -5293,18 +6166,36 @@ async function approveAndCreditDeposit(orderNoInput: string, paidAmountOverride?
           totalDeposit: curDep,
           deposit: curDep,
           withdrawEnabled: (curDep >= 550 && curCount >= 1),
-          updatedAt: new Date().toISOString(),
+          balanceUpdatedAt: depNowIso,
+          updatedAt: depNowIso,
           __deltaBalance: amount
         };
         enqueueFirestoreSync("users", candidateUid, statsOnlyPayload);
 
-        if (baseBal > 0 || curLocalBal >= 0) {
-          const estNewBal = (baseBal + amount).toFixed(2);
+        if (baseBal > 0 || resolvedLocalBal !== null) {
+          const estNewBalNum = Number((baseBal + amount).toFixed(2));
+          const estNewBal = estNewBalNum.toFixed(2);
           updatedBalance = estNewBal;
-          updateLocalUserBalance(candidateUid, estNewBal, amount, false, `ডিপোজিট অনুমোদন (লোকাল ব্যাকআপ) +৳${amount} (${finalOrderNo})`);
-          if (candidateUsername && candidateUsername !== candidateUid && !isGenericUid(candidateUsername)) {
-            updateLocalUserBalance(candidateUsername, estNewBal, amount);
+          updateLocalUserBalance(candidateUid, estNewBal, 0, true, `ডিপোজিট অনুমোদন (লোকাল ব্যাকআপ) +৳${amount} (${finalOrderNo})`);
+          saveLocalUserStore(candidateUid, {
+            ...(candidateUsername && !isGenericUid(candidateUsername) ? { username: candidateUsername } : {}),
+            balance: estNewBal,
+            userBalance: estNewBal,
+            mainBalance: estNewBal,
+            _forceBalance: true,
+            lastNexusTxAt: Date.now(),
+            balanceUpdatedAt: depNowIso,
+            updatedAt: depNowIso
+          });
+          const nextDepUsd = bdtToUsd(estNewBalNum, bdtPerUsdDep);
+          let bbDepUpdated = false;
+          for (const bk of bbDepKeys) {
+            if (bigbangSandboxWallets.has(bk)) {
+              bigbangSandboxWallets.set(bk, { usdBalance: nextDepUsd, lastSeededBdt: estNewBalNum, updatedAt: depNowIso });
+              bbDepUpdated = true;
+            }
           }
+          if (bbDepUpdated) saveBigBangSandboxWallets();
         }
       }
     } catch (uErr) {
@@ -5466,15 +6357,24 @@ async function reconcileUncreditedApprovedDeposits() {
 // ==========================================
 // AUTOMATED SMS VERIFICATION & DEPOSIT MATCHING ENGINE
 // ==========================================
-async function handleIncomingSmsPayload(payload: any) {
+async function handleIncomingSmsPayload(payload: any, isAdminTestCall = false) {
   const settings = getSmsSettings();
   if (!settings.enabled) {
     return { success: false, status: "disabled", message: "এসএমএস অটো-ভেরিফিকেশন সার্ভিস সাময়িকভাবে বন্ধ আছে।" };
   }
 
-  const secret = payload.secret || payload.token || payload.apiKey || payload.key || "";
-  if (settings.secretKey && secret && secret !== settings.secretKey) {
-    return { success: false, status: "unauthorized", message: "ভুল সিক্রেট কি (Invalid Secret Key)!" };
+  const secret = String(payload?.secret || payload?.token || payload?.apiKey || payload?.key || "").trim();
+  const expectedSmsSecret = String(settings.secretKey || "").trim();
+  if (!isAdminTestCall) {
+    const secretMatch = Boolean(
+      expectedSmsSecret &&
+      secret &&
+      secret.length === expectedSmsSecret.length &&
+      crypto.timingSafeEqual(Buffer.from(secret, "utf8"), Buffer.from(expectedSmsSecret, "utf8"))
+    );
+    if (!secretMatch) {
+      return { success: false, status: "unauthorized", message: "ভুল বা অনুপস্থিত সিক্রেট কি (Invalid Secret Key)!" };
+    }
   }
 
   let rawMessage = String(payload.message || payload.body || payload.text || payload.msg || payload.sms || payload.content || "").trim();
@@ -5686,8 +6586,11 @@ async function handleIncomingSmsPayload(payload: any) {
 // SMS Webhook Routes (Supports POST & GET from Android SMS Forwarders)
 app.post(["/api/sms/webhook", "/api/sms/incoming"], async (req, res) => {
   try {
-    const payload = { ...req.query, ...(typeof req.body === "object" ? req.body : { message: req.body }) };
-    const result = await handleIncomingSmsPayload(payload);
+    const payload = { ...req.query, ...(typeof req.body === "object" && req.body ? req.body : { message: req.body }) };
+    const result = await handleIncomingSmsPayload(payload, false);
+    if (result?.status === "unauthorized") {
+      return res.status(401).json(result);
+    }
     return res.json(result);
   } catch (err: any) {
     console.error("SMS Webhook POST error:", err);
@@ -5698,7 +6601,10 @@ app.post(["/api/sms/webhook", "/api/sms/incoming"], async (req, res) => {
 app.get(["/api/sms/webhook", "/api/sms/incoming"], async (req, res) => {
   try {
     const payload = req.query;
-    const result = await handleIncomingSmsPayload(payload);
+    const result = await handleIncomingSmsPayload(payload, false);
+    if (result?.status === "unauthorized") {
+      return res.status(401).json(result);
+    }
     return res.json(result);
   } catch (err: any) {
     console.error("SMS Webhook GET error:", err);
@@ -5707,13 +6613,13 @@ app.get(["/api/sms/webhook", "/api/sms/incoming"], async (req, res) => {
 });
 
 // Admin SMS Test Endpoint (Manual Paste & Auto-Approve)
-app.post("/api/admin/sms-test", async (req, res) => {
+app.post("/api/admin/sms-test", requireAdmin, async (req, res) => {
   try {
     const { message, sender } = req.body;
     if (!message || !String(message).trim()) {
       return res.status(400).json({ success: false, error: "মেসেজ লিখুন বা পেস্ট করুন।" });
     }
-    const result = await handleIncomingSmsPayload({ message, sender: sender || "bKash" });
+    const result = await handleIncomingSmsPayload({ message, sender: sender || "bKash" }, true);
     return res.json(result);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -5721,7 +6627,7 @@ app.post("/api/admin/sms-test", async (req, res) => {
 });
 
 // Admin SMS Logs & Pool Endpoint
-app.get("/api/admin/sms-logs", (req, res) => {
+app.get("/api/admin/sms-logs", requireAdmin, (req, res) => {
   const logs = getSmsLogs();
   const pool = getVerifiedSmsPool();
   const settings = getSmsSettings();
@@ -5736,13 +6642,21 @@ app.get("/api/admin/sms-logs", (req, res) => {
 });
 
 // Admin SMS Settings Update
-app.post("/api/admin/sms-settings", (req, res) => {
-  const updated = saveSmsSettings(req.body);
+app.post("/api/admin/sms-settings", requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const safePatch: any = {};
+  if (typeof body.enabled === "boolean") safePatch.enabled = body.enabled;
+  if (typeof body.autoApprove === "boolean") safePatch.autoApprove = body.autoApprove;
+  if (typeof body.allowAdminManualPaste === "boolean") safePatch.allowAdminManualPaste = body.allowAdminManualPaste;
+  if (typeof body.secretKey === "string" && body.secretKey.trim().length >= 16) {
+    safePatch.secretKey = body.secretKey.trim();
+  }
+  const updated = saveSmsSettings(safePatch);
   res.json({ success: true, settings: updated, message: "এসএমএস সেটিংস সংরক্ষিত হয়েছে।" });
 });
 
 // Admin SMS Instructions & Configuration
-app.get("/api/admin/sms-instructions", (req, res) => {
+app.get("/api/admin/sms-instructions", requireAdmin, (req, res) => {
   const settings = getSmsSettings();
   const host = req.get("host") || "sn777.site";
   const protocol = req.protocol === "https" || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
@@ -5767,7 +6681,7 @@ app.get("/api/admin/sms-instructions", (req, res) => {
 });
 
 // Dedicated HTML Web Dashboard for SMS Automation
-app.get(["/admin/sms", "/sms-admin"], (req, res) => {
+app.get(["/admin/sms", "/sms-admin"], requireAdmin, (req, res) => {
   const settings = getSmsSettings();
   const host = req.get("host") || "sn777.site";
   const protocol = req.protocol === "https" || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
@@ -5839,7 +6753,7 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
         <span class="text-xs text-slate-400">ফোনের অ্যাপে এই লিঙ্ক দিন</span>
       </div>
       <div class="flex flex-col md:flex-row gap-2">
-        <input id="webhook-url-input" type="text" readonly value="${webhookUrl}" class="flex-1 bg-slate-900 border border-slate-700 text-emerald-400 px-4 py-3 rounded-xl font-mono text-xs md:text-sm font-bold select-all focus:outline-none focus:border-emerald-500">
+        <input id="webhook-url-input" type="text" readonly value="${escapeHtml(webhookUrl)}" class="flex-1 bg-slate-900 border border-slate-700 text-emerald-400 px-4 py-3 rounded-xl font-mono text-xs md:text-sm font-bold select-all focus:outline-none focus:border-emerald-500">
         <button onclick="copyWebhookUrl()" id="copy-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs md:text-sm px-6 py-3 rounded-xl transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2">
           <i class="fa-solid fa-copy"></i> কপি করুন
         </button>
@@ -5915,6 +6829,14 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
   </div>
 
   <script>
+    function escHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    const adminUrlToken = new URLSearchParams(location.search).get('token') || '';
+    function adminHeaders(extra) {
+      return Object.assign({}, adminUrlToken ? { Authorization: 'Bearer ' + adminUrlToken } : {}, extra || {});
+    }
+
     function copyWebhookUrl() {
       const input = document.getElementById("webhook-url-input");
       input.select();
@@ -5931,7 +6853,7 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
 
     async function loadLogs() {
       try {
-        const res = await fetch("/api/admin/sms-logs");
+        const res = await fetch("/api/admin/sms-logs", { headers: adminHeaders() });
         const data = await res.json();
         if (!data.success) return;
 
@@ -5964,13 +6886,13 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
           const timeStr = log.receivedAt ? new Date(log.receivedAt).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-';
 
           return \`<tr class="hover:bg-slate-800/40 transition-colors">
-            <td class="py-2.5 px-3 text-slate-400 text-[11px]">\${timeStr}</td>
-            <td class="py-2.5 px-3 font-bold uppercase \${providerColor}">\${log.provider || 'bKash'}</td>
-            <td class="py-2.5 px-3 text-white font-bold">\${log.trxId || '-'}</td>
-            <td class="py-2.5 px-3 text-emerald-400 font-bold">\${log.amount ? '৳ ' + log.amount : '-'}</td>
-            <td class="py-2.5 px-3 text-slate-300">\${log.senderPhone || '-'}</td>
+            <td class="py-2.5 px-3 text-slate-400 text-[11px]">\${escHtml(timeStr)}</td>
+            <td class="py-2.5 px-3 font-bold uppercase \${providerColor}">\${escHtml(log.provider || 'bKash')}</td>
+            <td class="py-2.5 px-3 text-white font-bold">\${escHtml(log.trxId || '-')}</td>
+            <td class="py-2.5 px-3 text-emerald-400 font-bold">\${log.amount ? '৳ ' + escHtml(log.amount) : '-'}</td>
+            <td class="py-2.5 px-3 text-slate-300">\${escHtml(log.senderPhone || '-')}</td>
             <td class="py-2.5 px-3">\${badge}</td>
-            <td class="py-2.5 px-3 text-slate-300 text-[11px]">\${log.matchedOrderNo ? '#' + log.matchedOrderNo : (log.note || '-')}</td>
+            <td class="py-2.5 px-3 text-slate-300 text-[11px]">\${log.matchedOrderNo ? '#' + escHtml(log.matchedOrderNo) : escHtml(log.note || '-')}</td>
           </tr>\`;
         }).join('');
       } catch (e) {
@@ -5985,7 +6907,9 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
       const btn = document.getElementById("test-btn");
 
       if (!text) {
-        alert("দয়া করে মেসেজের টেক্সট লিখুন বা পেস্ট করুন।");
+        resultBox.classList.remove("hidden");
+        resultBox.classList.add("bg-red-950/60", "border-red-500/40", "text-red-300");
+        resultBox.textContent = "দয়া করে মেসেজের টেক্সট লিখুন বা পেস্ট করুন।";
         return;
       }
 
@@ -5995,7 +6919,7 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
       try {
         const res = await fetch("/api/admin/sms-test", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: adminHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ message: text, sender: sender })
         });
         const data = await res.json();
@@ -6005,15 +6929,15 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
         if (data.status === "auto_approved") {
           resultBox.classList.add("bg-emerald-950/60", "border-emerald-500/40", "text-emerald-300");
           resultBox.innerHTML = \`<p class="font-bold text-sm">✓ সফলভাবে অটো-অ্যাপ্রুভ হয়েছে!</p>
-            <p class="mt-1">অর্ডার নং: #\${data.order_no} | ইউজার: \${data.username || 'User'} | টাকার পরিমাণ: ৳\${data.amount}</p>\`;
+            <p class="mt-1">অর্ডার নং: #\${escHtml(data.order_no)} | ইউজার: \${escHtml(data.username || 'User')} | টাকার পরিমাণ: ৳\${escHtml(data.amount)}</p>\`;
         } else if (data.status === "waiting_for_user") {
           resultBox.classList.add("bg-cyan-950/60", "border-cyan-500/40", "text-cyan-300");
           resultBox.innerHTML = \`<p class="font-bold text-sm">ℹ এসএমএস ভেরিফাইড পুলে জমা হয়েছে!</p>
-            <p class="mt-1">TrxID: <b>\${data.trxId}</b> | টাকা: <b>৳\${data.amount}</b></p>
+            <p class="mt-1">TrxID: <b>\${escHtml(data.trxId)}</b> | টাকা: <b>৳\${escHtml(data.amount)}</b></p>
             <p class="text-slate-400 mt-1">ইউজার এই TrxID দিয়ে সাবমিট করলেই তার ব্যালেন্স সাথে সাথে যোগ হবে।</p>\`;
         } else {
           resultBox.classList.add("bg-amber-950/60", "border-amber-500/40", "text-amber-300");
-          resultBox.innerHTML = \`<p class="font-bold">\${data.message || 'মেসেজ প্রসেস হয়েছে'}</p>\`;
+          resultBox.innerHTML = \`<p class="font-bold">\${escHtml(data.message || 'মেসেজ প্রসেস হয়েছে')}</p>\`;
         }
 
         loadLogs();
@@ -6039,7 +6963,7 @@ app.get(["/admin/sms", "/sms-admin"], (req, res) => {
 });
 
 // Verify Payment Endpoint
-app.post("/api/verify-payment", async (req, res) => {
+app.post("/api/verify-payment", requireAuth, async (req: any, res) => {
   try {
     const { order_no, transactionId } = req.body;
     if (!order_no && !transactionId) {
@@ -6112,6 +7036,10 @@ app.post("/api/verify-payment", async (req, res) => {
       });
     }
 
+    if (!isOwnedByAuth(req.auth, depositData.uid, depositData.username)) {
+      return res.status(403).json({ success: false, status: "failed", error: "Forbidden" });
+    }
+
     let isApproved = depositData.status === "approved" || depositData.status === "success" || depositData.credited === true;
 
     // Automatic Verification Check: If pending, check if a verified SMS is waiting in the pool!
@@ -6160,9 +7088,12 @@ app.post("/api/verify-payment", async (req, res) => {
 
 // Auto Check User Deposits Endpoint
 // Validate Manual / Direct TrxID Endpoint
-app.post("/api/validate-manual-deposit", async (req, res) => {
+app.post("/api/validate-manual-deposit", requireAuth, async (req: any, res) => {
   try {
     const { uid, transactionId, order_no, amount } = req.body;
+    if (uid && !isOwnedByAuth(req.auth, String(uid))) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
     const cleanTxId = String(transactionId || order_no || "").trim();
     if (!cleanTxId) {
       return res.status(400).json({ success: false, error: "ট্রানজ্যাকশন আইডি প্রদান করুন।" });
@@ -6269,9 +7200,9 @@ app.post("/api/validate-manual-deposit", async (req, res) => {
 
 // Admin Approve Deposit Endpoint (Strict 1-Time Credit Lock)
 // Admin Approve Deposit Endpoint (Dual-layer resilience)
-app.post("/api/admin/approve-deposit", async (req, res) => {
+app.post("/api/admin/approve-deposit", requireAdmin, async (req, res) => {
   try {
-    const { order_no, doc_id, uid: reqUid, username: reqUsername, amount, finalCredit: reqFinalCredit } = req.body;
+    const { order_no, doc_id, uid: reqUid, username: reqUsername, amount } = req.body;
     const cleanOrderNo = String(order_no || doc_id || "").trim();
     if (!cleanOrderNo) {
       return res.status(400).json({ success: false, error: "Missing order_no or doc_id" });
@@ -6280,8 +7211,11 @@ app.post("/api/admin/approve-deposit", async (req, res) => {
     const localList = getLocalTransactions();
     const existing = localList.find((t) => t.id === cleanOrderNo || t.order_no === cleanOrderNo);
     
-    let requestedAmount = Number(amount) || (existing && Number(existing.amount)) || 0;
-    let finalCredit = Number(reqFinalCredit) || requestedAmount;
+    let requestedAmount = (existing && Number(existing.amount)) || Number(amount) || 0;
+    if (requestedAmount <= 0 || !Number.isFinite(requestedAmount)) {
+      return res.status(400).json({ success: false, error: "Invalid deposit amount" });
+    }
+    let finalCredit = getDepositFinalCredit(requestedAmount, existing?.bonusOption).finalCredit;
     let uid = reqUid || (existing && existing.uid) || "";
     let username = reqUsername || (existing && (existing.username || existing.accountHolder)) || "";
 
@@ -6328,7 +7262,7 @@ app.post("/api/admin/approve-deposit", async (req, res) => {
   }
 });
 
-app.post("/api/admin/reject-deposit", async (req, res) => {
+app.post("/api/admin/reject-deposit", requireAdmin, async (req, res) => {
   try {
     const { order_no, doc_id, reason, uid: reqUid } = req.body;
     const cleanOrderNo = String(order_no || doc_id || "").trim();
@@ -6429,7 +7363,7 @@ app.post("/api/admin/reject-deposit", async (req, res) => {
   }
 });
 
-app.post("/api/admin/approve-withdrawal", async (req, res) => {
+app.post("/api/admin/approve-withdrawal", requireAdmin, async (req, res) => {
   try {
     const { id, doc_id, withdrawNo, uid: reqUid } = req.body;
     const cleanId = String(id || doc_id || withdrawNo || "").trim();
@@ -6475,7 +7409,7 @@ app.post("/api/admin/approve-withdrawal", async (req, res) => {
   }
 });
 
-app.post("/api/admin/reject-withdrawal", async (req, res) => {
+app.post("/api/admin/reject-withdrawal", requireAdmin, async (req, res) => {
   try {
     const { id, doc_id, withdrawNo, serialNo, uid: reqUid, username: reqUsername, amount, reason } = req.body || {};
     const authHeader = String(req.headers.authorization || "");
@@ -6588,10 +7522,7 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
         }
         if (fsUserData) {
           fsUserBal = parseBalNum(fsUserData.balance);
-          fsActivityMs = Math.max(
-            Date.parse(String(fsUserData.lastGameActivity || "")) || 0,
-            Date.parse(String(fsUserData.updatedAt || "")) || 0
-          );
+          fsActivityMs = getDocBalanceTs(fsUserData);
           if (!resolvedUsername && fsUserData.username) {
             resolvedUsername = String(fsUserData.username).trim();
           }
@@ -6601,7 +7532,7 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
       }
     }
 
-    const localTxTs = Number(localRec?.lastNexusTxAt || 0);
+    const localTxTs = getDocBalanceTs(localRec);
     let baseBal = 0;
     let balanceAuthoritative = false;
     if (bbBal !== null && bbUpdatedMs > localTxTs + 50 && bbUpdatedMs >= fsActivityMs) {
@@ -6719,6 +7650,7 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
         balance: newBalStr,
         userBalance: newBalStr,
         mainBalance: newBalStr,
+        balanceUpdatedAt: nowIso,
         updatedAt: nowIso
       };
       const userResults = await Promise.allSettled([
@@ -6756,9 +7688,14 @@ app.post("/api/admin/reject-withdrawal", async (req, res) => {
 
 const lastAutoCheckFirestoreMap = new Map<string, number>();
 
-app.post("/api/auto-check-user-deposits", async (req, res) => {
+app.post("/api/auto-check-user-deposits", requireAuth, async (req: any, res) => {
   try {
-    const { uid, hasPendingOrder } = req.body || {};
+    const requestedUid = String(req.body?.uid || "").trim();
+    if (requestedUid && !isOwnedByAuth(req.auth, requestedUid)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    const uid = req.auth.isAdmin && requestedUid ? requestedUid : req.auth.uid;
+    const hasPendingOrder = req.body?.hasPendingOrder;
     if (!uid) return res.status(400).json({ error: "Missing uid" });
     const db = getFirestoreDb();
     const customDb = getCustomFirestoreDb();
@@ -6974,7 +7911,7 @@ app.post("/api/auto-check-user-deposits", async (req, res) => {
 });
 
 // Endpoint to dismiss deposit notification so user is only notified once
-app.post("/api/dismiss-deposit-notification", async (req, res) => {
+app.post("/api/dismiss-deposit-notification", requireAuth, async (req: any, res) => {
   try {
     const { order_no, orderId, id } = req.body || {};
     const targetOrder = String(order_no || orderId || id || "").trim();
@@ -6982,8 +7919,13 @@ app.post("/api/dismiss-deposit-notification", async (req, res) => {
       const localList = getLocalTransactions();
       const t = localList.find((x: any) => x.id === targetOrder || x.order_no === targetOrder);
       if (t) {
+        if (!isOwnedByAuth(req.auth, t.uid, t.username)) {
+          return res.status(403).json({ success: false, error: "Forbidden" });
+        }
         t.notified = true;
         saveLocalTransaction(t);
+      } else if (!req.auth.isAdmin) {
+        return res.status(404).json({ success: false, error: "Order not found" });
       }
       try {
         const adminApp = getFirebaseAdmin();
@@ -7314,12 +8256,12 @@ curl -X POST "https://mch.go-pay.cyou/pay.php" \\\\
 }
 
 // Interactive GoPay Documentation & Diagnostics Portal
-app.get(["/gopay", "/admin/gopay", "/developer/gopay", "/gopay-tester"], (req, res) => {
+app.get(["/gopay", "/admin/gopay", "/developer/gopay", "/gopay-tester"], requireAdmin, (req, res) => {
   return res.send(renderGoPayPortalHtml());
 });
 
 // Calculate GoPay MD5 Hex Validation Signature (API helper - never accepts or exposes secret_key)
-app.post("/api/gopay/calculate-sign", (req, res) => {
+app.post("/api/gopay/calculate-sign", requireAdmin, (req, res) => {
   try {
     const params = req.body?.params || req.body || {};
     const { sign, signStr } = calculateGoPaySignDetails(params, GOPAY_SECRET_KEY);
@@ -7335,7 +8277,7 @@ app.post("/api/gopay/calculate-sign", (req, res) => {
 });
 
 // Send Real/Test Capture Request to GoPay (Capture Endpoint tester)
-app.post("/api/gopay/test-capture", async (req, res) => {
+app.post("/api/gopay/test-capture", requireAdmin, async (req, res) => {
   try {
     const {
       trade_amount,
@@ -7386,7 +8328,7 @@ app.post("/api/gopay/test-capture", async (req, res) => {
 });
 
 // Ping Gateway Health Check
-app.get("/api/gopay/ping", async (req, res) => {
+app.get("/api/gopay/ping", requireAdmin, async (req, res) => {
   try {
     const start = Date.now();
     const probe = await fetch(GOPAY_API_URL, {
@@ -7406,7 +8348,7 @@ app.get("/api/gopay/ping", async (req, res) => {
 });
 
 // Return Specifications JSON
-app.get("/api/gopay/specs", (req, res) => {
+app.get("/api/gopay/specs", requireAdmin, (req, res) => {
   return res.json({
     baseUrl: GOPAY_BASE_URL,
     endpoint: GOPAY_API_URL,
@@ -7434,7 +8376,7 @@ app.get("/api/gopay/specs", (req, res) => {
 });
 
 // Simulate Webhook Callback (/gopay_notify.php simulation)
-app.post("/api/gopay/simulate-webhook", async (req, res) => {
+app.post("/api/gopay/simulate-webhook", requireAdmin, async (req, res) => {
   try {
     const { order_no, amount, mch_return_msg } = req.body || {};
     const orderNo = order_no || ("ORD" + Date.now());
@@ -7477,12 +8419,14 @@ app.post("/api/gopay/simulate-webhook", async (req, res) => {
 
 // Main GoPay Deposit Initiate (Pay-in) Handler
 // POST/GET /pay.php, /gopay_pay.php, /api/create-payment, /api/gopay/pay
-app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", "/api/gopay/deposit"], async (req, res) => {
+app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", "/api/gopay/deposit"], requireAuth, async (req: any, res) => {
   try {
-    let rawUid = String(req.query.uid || req.body?.uid || req.query.username || req.body?.username || "").trim();
-    if (!rawUid) {
-      rawUid = "user_" + Date.now();
+    const reqTargetUid = String(req.query.uid || req.body?.uid || "").trim();
+    const reqTargetUsername = String(req.query.username || req.body?.username || "").trim();
+    if ((reqTargetUid || reqTargetUsername) && !isOwnedByAuth(req.auth, reqTargetUid, reqTargetUsername)) {
+      return res.status(403).json({ success: false, respCode: "FAIL", tradeMsg: "Forbidden" });
     }
+    const rawUid = req.auth.isAdmin && reqTargetUid ? reqTargetUid : req.auth.uid;
     const rawAmountInput = req.query.amount ?? req.body?.amount ?? req.query.trade_amount ?? req.body?.trade_amount;
     const rawMethod = String(req.query.method || req.body?.method || req.query.goods_name || req.body?.goods_name || "bkash").trim().toLowerCase();
     const explicitPayType = String(req.query.pay_type || req.body?.pay_type || "").trim();
@@ -7566,7 +8510,7 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
     const reqPageUrl = String(req.query.page_url || req.body?.page_url || "").trim();
     const notify_url = isTrustedOriginUrl(reqNotifyUrl) ? reqNotifyUrl : defaultNotifyUrl;
     const page_url = isTrustedOriginUrl(reqPageUrl) ? reqPageUrl : `${resolvedPageOrigin}/return?order_no=${encodeURIComponent(order_no)}`;
-    const mch_return_msg = String(req.query.mch_return_msg || req.body?.mch_return_msg || rawUid).trim().substring(0, 64);
+    const mch_return_msg = String(rawUid).trim().substring(0, 64);
     const order_date = String(req.query.order_date || req.body?.order_date || formatGoPayOrderDate()).trim();
 
     // Build the GoPay signed payload according to exact documentation:
@@ -7583,8 +8527,7 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
     });
 
     const nowIso = new Date().toISOString();
-    const rawPreBalance = parseBalNum(req.query.pre_balance ?? req.body?.pre_balance);
-    let userBalance = rawPreBalance !== null ? rawPreBalance : (getLocalUserBalanceExact(rawUid) ?? 0);
+    let userBalance = getLocalUserBalanceExact(rawUid) ?? 0;
     if (adminApp && rawUid && Date.now() >= firestoreQuotaExceededUntil) {
       try {
         const uDoc = await adminApp.firestore().collection("users").doc(rawUid).get().catch(() => null);
@@ -7593,9 +8536,6 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
           if (fsBal !== null && fsBal > userBalance) userBalance = fsBal;
         }
       } catch (e) {}
-    }
-    if (userBalance > 0 && rawUid && !isGenericUid(rawUid)) {
-      updateLocalUserBalance(rawUid, userBalance, 0, false);
     }
     const orderCacheEntry = {
       uid: rawUid,
@@ -7742,10 +8682,10 @@ app.all(["/pay.php", "/gopay_pay.php", "/api/create-payment", "/api/gopay/pay", 
     }
   } catch (err: any) {
     console.error("[GoPay Pay-in Exception]:", err);
-    const order_no = req.query?.order_no || req.body?.order_no || ("ORD" + Date.now());
-    const amount = parseFloat(req.query?.amount || req.body?.amount || 500) || 500;
-    const method = req.query?.method || req.body?.method || "bkash";
-    const uid = req.query?.uid || req.body?.uid || "user";
+    const order_no = String(req.query?.order_no || req.body?.order_no || ("ORD" + Date.now()));
+    const amount = parseFloat(String(req.query?.amount || req.body?.amount || 500)) || 500;
+    const method = String(req.query?.method || req.body?.method || "bkash");
+    const uid = String(req.auth?.uid || "user");
 
     if (req.xhr || req.headers.accept?.includes("application/json") || req.path.includes("/api/")) {
       return res.status(400).json({
@@ -7863,7 +8803,7 @@ function renderLimitNoticeHtml(customMsg?: string): string {
     <div class="icon-wrapper">⚠️</div>
     <div class="title">পেমেন্ট আপডেট নোটিশ</div>
     <div class="msg-box">
-      <p class="msg-text">${msg}</p>
+      <p class="msg-text">${escapeHtml(msg)}</p>
     </div>
     <a href="javascript:history.back()" class="btn-action">← ঠিক আছে (ফিরে যান)</a>
   </div>
@@ -7890,6 +8830,12 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
     : isRocket
       ? "background: linear-gradient(135deg, #8c1569 0%, #6d0f51 100%); box-shadow: 0 10px 22px -6px rgba(140, 21, 105, 0.42);"
       : "background: linear-gradient(135deg, #d81b60 0%, #9d174d 100%); box-shadow: 0 10px 22px -6px rgba(194, 24, 91, 0.42);";
+
+  const safeOrderNo = escapeHtml(order_no);
+  const safeMethod = escapeHtml(method);
+  const safeUid = escapeHtml(uid);
+  const safeWallet = escapeHtml(walletNum);
+  const cashierToken = escapeHtml(signCashierToken(order_no, amount, method, uid));
 
   return `<!DOCTYPE html>
 <html lang="bn">
@@ -7937,7 +8883,7 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
     <div class="topbar">
       <div>
         <div class="topbar-title">৳ ${amount.toFixed(2)}</div>
-        <div class="topbar-sub">অর্ডার আইডি: ${order_no}</div>
+        <div class="topbar-sub">অর্ডার আইডি: ${safeOrderNo}</div>
       </div>
       <div style="text-align:right">
         <span class="topbar-badge">সিকিউর ক্যাশিয়ার</span>
@@ -7957,16 +8903,17 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
     <div class="section">
       <span class="label">১. রিসিভিং ওয়ালেট নাম্বার · Personal</span>
       <div class="num-box">
-        <span id="walletNum" class="num-val">${walletNum}</span>
+        <span id="walletNum" class="num-val">${safeWallet}</span>
         <button type="button" id="copyWalletBtn" class="copy-btn" onclick="copyWallet()">কপি করুন</button>
       </div>
     </div>
 
     <form action="/api/submit-deposit-trx" method="POST" class="section">
-      <input type="hidden" name="order_no" value="${order_no}">
+      <input type="hidden" name="order_no" value="${safeOrderNo}">
       <input type="hidden" name="amount" value="${amount}">
-      <input type="hidden" name="method" value="${method}">
-      <input type="hidden" name="uid" value="${uid}">
+      <input type="hidden" name="method" value="${safeMethod}">
+      <input type="hidden" name="uid" value="${safeUid}">
+      <input type="hidden" name="cashier_token" value="${cashierToken}">
 
       <span class="label">২. টাকা পাঠানোর পর প্রাপ্ত TrxID লিখুন</span>
       <input type="text" name="trx_id" required placeholder="উদাহরণ: 8N7A6D5E" class="input-field" autocomplete="off" dir="ltr">
@@ -8030,11 +8977,16 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
 }
 
 // Cashier Route
-app.all(["/cashier.php", "/cashier"], (req, res) => {
+app.all(["/cashier.php", "/cashier"], requireAuth, (req: any, res) => {
+  const reqUid = String(req.query.uid || req.body?.uid || "").trim();
+  if (reqUid && !isOwnedByAuth(req.auth, reqUid)) {
+    return res.status(403).send("Forbidden");
+  }
+  const uid = req.auth.isAdmin && reqUid ? reqUid : req.auth.uid;
   const order_no = String(req.query.order_no || req.body?.order_no || ("ORD" + Date.now())).trim();
-  const amount = parseFloat(String(req.query.amount || req.body?.amount || 500)) || 500;
+  const parsedAmount = parseFloat(String(req.query.amount || req.body?.amount || 500));
+  const amount = Number.isFinite(parsedAmount) && parsedAmount >= 10 && parsedAmount <= 1000000 ? parsedAmount : 500;
   const method = String(req.query.method || req.body?.method || "bkash").trim();
-  const uid = String(req.query.uid || req.body?.uid || "user").trim();
 
   return res.send(renderCashierHtml(order_no, amount, method, uid));
 });
@@ -8042,16 +8994,55 @@ app.all(["/cashier.php", "/cashier"], (req, res) => {
 // Submit TrxID handler
 app.post("/api/submit-deposit-trx", async (req, res) => {
   try {
-    const order_no = String(req.body.order_no || "").trim();
-    const amount = parseFloat(String(req.body.amount || 0)) || 0;
-    const method = String(req.body.method || "bkash").trim();
-    const uid = String(req.body.uid || "user").trim();
-    const trx_id = String(req.body.trx_id || "").trim().toUpperCase();
+    const order_no = String(req.body?.order_no || "").trim();
+    const parsedAmount = parseFloat(String(req.body?.amount || 0));
+    const method = String(req.body?.method || "bkash").trim();
+    const uid = String(req.body?.uid || "").trim();
+    const trx_id = String(req.body?.trx_id || "").trim().toUpperCase();
+    const cashierToken = String(req.body?.cashier_token || "").trim();
+
+    if (!order_no || !/^[A-Za-z0-9_-]{4,64}$/.test(order_no)) {
+      return res.status(400).json({ success: false, error: "Invalid order_no" });
+    }
+    if (!uid || isGenericUid(uid)) {
+      return res.status(401).json({ success: false, error: "Authentication required" });
+    }
+    if (!/^[A-Z0-9_-]{8,40}$/.test(trx_id) || /^(.)\1+$/.test(trx_id)) {
+      return res.status(400).json({ success: false, error: "Invalid TrxID format" });
+    }
+
+    const tokenValid = verifyCashierToken(cashierToken, order_no, uid);
+    if (!tokenValid) {
+      const fbAuth = await verifyFirebaseToken(req, false);
+      const isAdmin = fbAuth ? await isAdminIdentity(fbAuth) : false;
+      if (!fbAuth || !isOwnedByAuth({ ...fbAuth, isAdmin }, uid)) {
+        return res.status(401).json({ success: false, error: "Invalid or expired cashier session" });
+      }
+    }
+
+    const localList = getLocalTransactions();
+    const dupTrx = localList.some((x: any) =>
+      x.id !== order_no && x.order_no !== order_no &&
+      (String(x.transactionId || "").toUpperCase() === trx_id || String(x.trx_id || "").toUpperCase() === trx_id || String(x.tradeNo || "").toUpperCase() === trx_id) &&
+      (x.status === "approved" || x.credited === true)
+    );
+    if (dupTrx) {
+      return res.status(400).json({ success: false, error: "এই ট্রানজ্যাকশন আইডিটি ইতিমধ্যে ব্যবহৃত হয়েছে।" });
+    }
+
+    const existingOrder = localList.find((x: any) => x.id === order_no || x.order_no === order_no);
+    const amount = existingOrder && Number(existingOrder.amount) > 0
+      ? Number(existingOrder.amount)
+      : (Number.isFinite(parsedAmount) && parsedAmount >= 10 && parsedAmount <= 1000000 ? parsedAmount : 0);
+    if (amount <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid deposit amount" });
+    }
 
     console.log(`[Deposit Trx Submit] Order: ${order_no}, TrxID: ${trx_id}, Amount: ${amount}, Method: ${method}, UID: ${uid}`);
 
     const nowIso = new Date().toISOString();
     const updatedTx = {
+      ...(existingOrder || {}),
       id: order_no,
       order_no,
       uid,
@@ -8059,10 +9050,11 @@ app.post("/api/submit-deposit-trx", async (req, res) => {
       amount,
       method,
       trx_id,
+      transactionId: trx_id,
       tradeNo: trx_id,
       status: "pending_verification",
       gateway: "manual",
-      timestamp: nowIso,
+      timestamp: existingOrder?.timestamp || nowIso,
       updatedAt: nowIso,
       description: `Deposit ${amount} BDT via ${method.toUpperCase()} (TrxID: ${trx_id})`
     };
@@ -8083,6 +9075,9 @@ app.post("/api/submit-deposit-trx", async (req, res) => {
     return res.redirect(`/?m=1&order_no=${encodeURIComponent(order_no)}&trx=${encodeURIComponent(trx_id)}`);
   } catch (err: any) {
     console.error("[Submit Trx Error]:", err);
+    if (req.xhr || req.headers.accept?.includes("application/json")) {
+      return res.status(500).json({ success: false, error: "Failed to submit TrxID" });
+    }
     return res.redirect(`/?m=1`);
   }
 });
@@ -8115,8 +9110,15 @@ function extractCallbackData(req: any): Record<string, any> {
 app.all(["/gopay_notify.php", "/callback.php", "/notify.php", "/api/gopay-notify", "/api/gopay/notify"], async (req, res) => {
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   try {
+    if (!GOPAY_SECRET_KEY) {
+      return res.status(200).send("fail");
+    }
     const rawData = extractCallbackData(req);
     if (!rawData || Object.keys(rawData).length === 0) {
+      return res.status(200).send("fail");
+    }
+
+    if (rawData.mchId && GOPAY_APP_ID && String(rawData.mchId).trim() !== GOPAY_APP_ID) {
       return res.status(200).send("fail");
     }
 
@@ -8152,6 +9154,13 @@ app.all(["/gopay_notify.php", "/callback.php", "/notify.php", "/api/gopay-notify
     }
 
     if (isSuccess && order_no) {
+      const existingOrder = getLocalTransactions().find((t: any) =>
+        t.id === order_no || t.order_no === order_no || t.gopayMchOrderNo === order_no || t.gopayOrderNo === order_no
+      );
+      if (existingOrder && Number(existingOrder.amount) > 0 && amount + 0.01 < Number(existingOrder.amount) * 0.99) {
+        console.warn(`[Gateway Webhook] Amount mismatch for order ${order_no}: callback=${amount}, expected=${existingOrder.amount}`);
+        return res.status(200).send("fail");
+      }
       try {
         const uid = String(rawData.mch_return_msg || rawData.mchReturnMsg || rawData.merRetMsg || rawData.uid || "").trim();
         await approveAndCreditDeposit(order_no, amount, uid, String(rawData.tradeNo || rawData.trade_no || rawData.orderNo || ""), rawData);
@@ -8171,7 +9180,7 @@ app.all(["/gopay_notify.php", "/callback.php", "/notify.php", "/api/gopay-notify
 
 
 // Endpoint to check GoPay Merchant Available Balance
-app.all(["/api/gopay/balance", "/balance_query.php"], async (req, res) => {
+app.all(["/api/gopay/balance", "/balance_query.php"], requireAdmin, async (req, res) => {
   try {
     const timestamp = formatGoPayOrderDate();
     const balanceParams: Record<string, any> = {
@@ -8224,11 +9233,15 @@ app.all(["/api/gopay/balance", "/balance_query.php"], async (req, res) => {
 });
 
 // Endpoint to quickly check user balance & server-credited referral rewards
-app.get("/api/user-balance", async (req, res) => {
+app.get("/api/user-balance", requireAuth, async (req: any, res) => {
   const rawUserCode = String(req.query.user_code || "").trim();
   const strippedCode = rawUserCode.startsWith("sn_") ? rawUserCode.slice(3) : rawUserCode;
-  const uid = String(req.query.uid || req.query.username || strippedCode || "").trim();
+  const reqUid = String(req.query.uid || strippedCode || "").trim();
   const uname = String(req.query.username || "").trim().toLowerCase();
+  if ((reqUid || uname) && !isOwnedByAuth(req.auth, reqUid || strippedCode, uname || strippedCode)) {
+    return res.status(403).json({ success: false, error: "Forbidden" });
+  }
+  const uid = req.auth.isAdmin && reqUid ? reqUid : (reqUid || req.auth.uid);
   const wantFresh = req.query.fresh === "1" || req.query.fresh === "true";
   if (!uid) return res.json({ success: true, balance: null, known: false });
   let bal = getLocalUserBalanceExact(uid)
@@ -8244,21 +9257,23 @@ app.get("/api/user-balance", async (req, res) => {
       const fsDoc = await firestoreRestGet("users", uid, DEFAULT_FS_DB_ID);
       if (fsDoc) {
         const fsBal = parseBalNum(fsDoc.balance);
-        fsActivityMs = Math.max(
-          Date.parse(String(fsDoc.lastGameActivity || "")) || 0,
-          Date.parse(String(fsDoc.updatedAt || "")) || 0
-        );
-        const localTxTs = Number(rec?.lastNexusTxAt || 0);
-        if (fsBal !== null && (!rec || bal === null || localTxTs === 0 || fsActivityMs >= localTxTs)) {
+        fsActivityMs = getDocBalanceTs(fsDoc);
+        const localTxTs = getDocBalanceTs(rec);
+        const fsBeatsLocal = fsBal !== null && (!rec || bal === null || (fsActivityMs > 0 && fsActivityMs > localTxTs) || (localTxTs === 0 && fsActivityMs > 0));
+        if (fsBeatsLocal) {
           bal = fsBal;
-          rec = { ...(rec || {}), ...fsDoc, id: uid, uid, balance: fsBal.toFixed(2), ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs } : {}) };
-          fsWasNewer = Boolean(fsDoc.lastGameActivity) || (fsActivityMs > 0 && fsActivityMs >= localTxTs);
-          saveLocalUserStore(uid, { ...rec, _forceBalance: true });
+          const balChangedVsLocal = parseBalNum(rec?.balance) === null || Math.abs(fsBal! - (parseBalNum(rec?.balance) ?? 0)) >= 0.005;
+          rec = { ...(rec || {}), ...fsDoc, id: uid, uid, balance: fsBal!.toFixed(2), ...(fsActivityMs > 0 ? { lastNexusTxAt: fsActivityMs, balanceUpdatedAt: new Date(fsActivityMs).toISOString() } : {}) };
+          fsWasNewer = fsActivityMs > localTxTs;
+          if (balChangedVsLocal || fsWasNewer) {
+            saveLocalUserStore(uid, { ...rec, _forceBalance: true });
+          }
         }
       }
     } catch {}
   }
   if (bal === null && !rec) return res.json({ success: true, balance: null, known: false });
+  const localTxTsFinal = getDocBalanceTs(rec);
   const bdtPerUsd = getBigBangBdtPerUsd();
   const lookupNames = [uid, uname, strippedCode, `sn_${uid}`, `sn_${strippedCode}`].filter(Boolean);
   let activeUsdWallet: any = null;
@@ -8269,7 +9284,8 @@ app.get("/api/user-balance", async (req, res) => {
     }
   }
   const bbUpdatedMs = activeUsdWallet ? (Date.parse(String(activeUsdWallet.updatedAt || "")) || 0) : 0;
-  const useBbWallet = Boolean(activeUsdWallet && (!fsWasNewer || bbUpdatedMs >= fsActivityMs));
+  // CRITICAL: Only trust BigBang sandbox wallet when it is strictly newer than the latest local/Firestore balance mutation!
+  const useBbWallet = Boolean(activeUsdWallet && bbUpdatedMs > Math.max(localTxTsFinal, fsActivityMs) + 50);
   const derivedUsdBal = useBbWallet ? Number(activeUsdWallet.usdBalance) : null;
   const bbMatchesSeed = useBbWallet ? Math.abs(Number(activeUsdWallet.usdBalance) - bdtToUsd(activeUsdWallet.lastSeededBdt, bdtPerUsd)) < 0.005 : false;
   const derivedBdtBal = derivedUsdBal !== null
@@ -8277,8 +9293,8 @@ app.get("/api/user-balance", async (req, res) => {
     : null;
 
   const recBal = parseBalNum(rec?.balance);
-  const nexusTxTs = Math.max(Number(rec?.lastNexusTxAt || 0), fsActivityMs, bbUpdatedMs);
-  const serverAuthority = Boolean((derivedUsdBal !== null) || fsWasNewer || (Date.now() < firestoreQuotaExceededUntil) || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
+  const nexusTxTs = useBbWallet ? bbUpdatedMs : Math.max(localTxTsFinal, fsActivityMs);
+  const serverAuthority = Boolean(useBbWallet || fsWasNewer || (Date.now() < firestoreQuotaExceededUntil) || (nexusTxTs && (Date.now() - nexusTxTs < 300000)));
   const resolvedBal = derivedBdtBal !== null
     ? derivedBdtBal
     : ((serverAuthority && recBal !== null)
@@ -8289,6 +9305,7 @@ app.get("/api/user-balance", async (req, res) => {
     balance: resolvedBal.toFixed(2),
     known: true,
     lastNexusTxAt: nexusTxTs,
+    balanceUpdatedAt: nexusTxTs > 0 ? new Date(nexusTxTs).toISOString() : "",
     serverAuthority,
     referralEarnings: Number(rec?.referralEarnings || 0),
     totalReferrals: Number(rec?.totalReferrals || 0),
@@ -8299,11 +9316,14 @@ app.get("/api/user-balance", async (req, res) => {
 });
 
 // Confirm that owner's authenticated browser synced server-credited referral bonus to their own Firestore doc
-app.post("/api/confirm-referral-credit", (req, res) => {
+app.post("/api/confirm-referral-credit", requireAuth, (req: any, res) => {
   try {
-    const uid = String(req.body?.uid || "").trim();
+    const uid = String(req.body?.uid || req.auth.uid || "").trim();
     if (!uid || isGenericUid(uid)) {
       return res.status(400).json({ success: false, error: "Invalid uid" });
+    }
+    if (!isOwnedByAuth(req.auth, uid)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
     }
     const store = getLocalUsersStore();
     const rec = store[uid] || store[uid.toLowerCase()];
@@ -8744,9 +9764,16 @@ function getSportScore(game: { game_name: string; provider_code: string; type: s
   return getHotScore(game);
 }
 
+const nexusProvidersCache = { syncedAt: "", payload: null as any };
+const nexusGamesQueryCache = new Map<string, { syncedAt: string; payload: any; cachedAt: number }>();
+
 app.get("/api/nexus/providers", async (_req, res) => {
   try {
     const catalog = await ensureNexusCatalogReady();
+    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+    if (nexusProvidersCache.payload && nexusProvidersCache.syncedAt === String(catalog.syncedAt || "")) {
+      return res.json(nexusProvidersCache.payload);
+    }
     const categoryCounts: Record<string, number> = { all: catalog.games.length };
     let fhCount = 0;
     let ltCount = 0;
@@ -8774,13 +9801,16 @@ app.get("/api/nexus/providers", async (_req, res) => {
       categoryCounts["sport"] = sbCount;
       categoryCounts["sports"] = sbCount;
     }
-    return res.json({
+    const payload = {
       success: true,
       syncedAt: catalog.syncedAt,
       totalGames: catalog.games.length,
       categoryCounts,
       providers: catalog.providers
-    });
+    };
+    nexusProvidersCache.syncedAt = String(catalog.syncedAt || "");
+    nexusProvidersCache.payload = payload;
+    return res.json(payload);
   } catch (err: any) {
     console.error("[BigBang Providers Error]:", err?.message);
     return res.status(500).json({ success: false, error: err?.message || "Failed to load providers" });
@@ -8795,6 +9825,12 @@ app.get("/api/nexus/games", async (req, res) => {
     const query = String(req.query.q || "").trim().toLowerCase();
     const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
     const limit = Math.min(240, Math.max(12, parseInt(String(req.query.limit || "60"), 10) || 60));
+    const cacheKey = `${catalog.syncedAt || ""}|${category.toLowerCase()}|${provider}|${query}|${page}|${limit}`;
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    const cached = nexusGamesQueryCache.get(cacheKey);
+    if (cached && cached.syncedAt === String(catalog.syncedAt || "") && Date.now() - cached.cachedAt < 120000) {
+      return res.json(cached.payload);
+    }
 
     let list = catalog.games;
 
@@ -8854,7 +9890,7 @@ app.get("/api/nexus/games", async (req, res) => {
     const offset = (safePage - 1) * limit;
     const items = list.slice(offset, offset + limit);
 
-    return res.json({
+    const responsePayload = {
       success: true,
       syncedAt: catalog.syncedAt,
       total,
@@ -8863,14 +9899,20 @@ app.get("/api/nexus/games", async (req, res) => {
       totalPages,
       hasMore: offset + items.length < total,
       games: items
-    });
+    };
+    if (nexusGamesQueryCache.size > 300) {
+      const oldestKey = nexusGamesQueryCache.keys().next().value;
+      if (oldestKey) nexusGamesQueryCache.delete(oldestKey);
+    }
+    nexusGamesQueryCache.set(cacheKey, { syncedAt: String(catalog.syncedAt || ""), payload: responsePayload, cachedAt: Date.now() });
+    return res.json(responsePayload);
   } catch (err: any) {
     console.error("[NexusGGR Games Error]:", err?.message);
     return res.status(500).json({ success: false, error: err?.message || "Failed to load games" });
   }
 });
 
-app.post("/api/nexus/sync", async (_req, res) => {
+app.post("/api/nexus/sync", requireAdmin, async (_req, res) => {
   try {
     try {
       getNexusConfig();
@@ -8883,6 +9925,9 @@ app.post("/api/nexus/sync", async (_req, res) => {
       });
     }
     const catalog = await syncNexusCatalog();
+    nexusProvidersCache.syncedAt = "";
+    nexusProvidersCache.payload = null;
+    nexusGamesQueryCache.clear();
     return res.json({
       success: true,
       syncedAt: catalog.syncedAt,
@@ -8915,7 +9960,7 @@ function recordNexusCallbackLog(entry: Record<string, any>) {
   if (nexusCallbackLogs.length > 25) nexusCallbackLogs.length = 25;
 }
 
-app.get("/api/nexus/callback-check", async (req, res) => {
+app.get("/api/nexus/callback-check", requireAdmin, async (req, res) => {
   const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").trim();
   const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
   const origin = host ? `${proto}://${host}` : "";
@@ -9038,7 +10083,7 @@ async function withNexusUserLock<T>(key: string, fn: () => Promise<T>): Promise<
   }
 }
 
-app.post("/api/nexus/launch", async (req, res) => {
+app.post("/api/nexus/launch", requireAuth, async (req: any, res) => {
   try {
     const body = req.body || {};
     const providerCode = String(body.provider_code || "").trim();
@@ -9046,8 +10091,13 @@ app.post("/api/nexus/launch", async (req, res) => {
     if (!providerCode) {
       return res.status(400).json({ success: false, error: "provider_code is required" });
     }
-    const rawUid = String(body.uid || "").trim();
-    const rawUsername = String(body.username || "").trim();
+    const reqRawUid = String(body.uid || "").trim();
+    const reqRawUsername = String(body.username || "").trim();
+    if ((reqRawUid || reqRawUsername) && !isOwnedByAuth(req.auth, reqRawUid, reqRawUsername)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    const rawUid = req.auth.isAdmin && reqRawUid && !isGenericUid(reqRawUid) ? reqRawUid : req.auth.uid;
+    const rawUsername = reqRawUsername;
     const preferredUser = (rawUid && !isGenericUid(rawUid))
       ? rawUid
       : (rawUsername && !isGenericUid(rawUsername) ? rawUsername : "");
@@ -9056,32 +10106,17 @@ app.post("/api/nexus/launch", async (req, res) => {
       : "demo_player_sn777";
 
     const out = await withNexusUserLock(userCode, async () => {
-      // Ensure local store has the latest known balance for this player before launch
-      if (preferredUser) {
-        const clientBal = parseBalNum(body.balance ?? body.client_balance);
+      if (rawUid && rawUsername && !isGenericUid(rawUid) && !isGenericUid(rawUsername)) {
         const cleanKey = userCode.startsWith("sn_") ? userCode.slice(3) : userCode;
         const store = getLocalUsersStore();
-        const ex = store[preferredUser] || store[preferredUser.toLowerCase()] || store[cleanKey] || store[cleanKey.toLowerCase()];
-        const exNexusTs = Number(ex?.lastNexusTxAt || 0);
-        const hasRecentServerTx = Boolean(exNexusTs && (Date.now() - exNexusTs < 300000));
-        const storeKey = (!isGenericUid(rawUid) ? rawUid : "") || cleanKey || preferredUser;
-        if (!ex && clientBal !== null) {
-          saveLocalUserStore(storeKey, {
-            ...(rawUsername && !isGenericUid(rawUsername) ? { username: rawUsername } : {}),
-            balance: clientBal.toFixed(2)
-          });
-        }
-        if (cleanKey && cleanKey !== storeKey) {
-          const syncedRec = getLocalUsersStore()[storeKey];
-          if (syncedRec && !getLocalUsersStore()[cleanKey]) {
-            saveLocalUserStore(cleanKey, {
-              ...(syncedRec.username ? { username: syncedRec.username } : {}),
-              balance: String(syncedRec.balance ?? "0.00")
-            });
-          }
-        }
-        if (rawUid && rawUsername && !isGenericUid(rawUid) && !isGenericUid(rawUsername)) {
+        if (store[rawUid]) {
           saveLocalUserStore(rawUid, { username: rawUsername });
+        }
+        if (cleanKey && cleanKey !== rawUid && store[rawUid] && !store[cleanKey]) {
+          saveLocalUserStore(cleanKey, {
+            ...(rawUsername ? { username: rawUsername } : {}),
+            balance: String(store[rawUid].balance ?? "0.00")
+          });
         }
       }
 
@@ -9180,11 +10215,15 @@ app.post("/api/nexus/launch", async (req, res) => {
   }
 });
 
-app.post("/api/nexus/transfer-sync", async (req, res) => {
+app.post("/api/nexus/transfer-sync", requireAuth, async (req: any, res) => {
   try {
     const body = req.body || {};
-    const rawUid = String(body.uid || "").trim();
+    const reqRawUid = String(body.uid || "").trim();
     const rawUsername = String(body.username || "").trim();
+    if ((reqRawUid || rawUsername) && !isOwnedByAuth(req.auth, reqRawUid, rawUsername)) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    const rawUid = req.auth.isAdmin && reqRawUid && !isGenericUid(reqRawUid) ? reqRawUid : req.auth.uid;
     const providerCode = String(body.provider_code || body.providerCode || "game").trim() || "game";
     const preferredUser = (rawUid && !isGenericUid(rawUid))
       ? rawUid
@@ -9288,7 +10327,7 @@ app.post("/api/nexus/transfer-sync", async (req, res) => {
         }
 
         if (user.uid && !isGenericUid(user.uid)) {
-          safeFirestoreSet("users", user.uid, { balance: newBal.toFixed(2), lastGameActivity: nowIso }).catch(() => {});
+          safeFirestoreSet("users", user.uid, { balance: newBal.toFixed(2), userBalance: newBal.toFixed(2), mainBalance: newBal.toFixed(2), balanceUpdatedAt: nowIso, lastGameActivity: nowIso }).catch(() => {});
         }
       }
 
@@ -9385,11 +10424,8 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
             foundUsername = String(fsDocDefault.username);
           }
           const b = parseBalNum(fsDocDefault.balance);
-          const fsActivityMs = Math.max(
-            Date.parse(String(fsDocDefault.lastGameActivity || "")) || 0,
-            Date.parse(String(fsDocDefault.updatedAt || "")) || 0
-          );
-          if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+          const fsActivityMs = getDocBalanceTs(fsDocDefault);
+          if (b !== null && ((localBestTxTs === 0 && fsActivityMs > 0) || (fsActivityMs > 0 && fsActivityMs > localBestTxTs))) {
             balance = b;
             localBestTxTs = Math.max(localBestTxTs, fsActivityMs);
             updateLocalUserBalance(foundUid, balance, 0, true);
@@ -9403,11 +10439,8 @@ async function resolveNexusUser(userCodeRaw: string): Promise<{ uid: string; use
               foundUsername = String(fsDocCustom.username);
             }
             const b = parseBalNum(fsDocCustom.balance);
-            const fsActivityMs = Math.max(
-              Date.parse(String(fsDocCustom.lastGameActivity || "")) || 0,
-              Date.parse(String(fsDocCustom.updatedAt || "")) || 0
-            );
-            if (b !== null && (localBestTxTs === 0 || fsActivityMs >= localBestTxTs)) {
+            const fsActivityMs = getDocBalanceTs(fsDocCustom);
+            if (b !== null && ((localBestTxTs === 0 && fsActivityMs > 0) || (fsActivityMs > 0 && fsActivityMs > localBestTxTs))) {
               balance = b;
               localBestTxTs = Math.max(localBestTxTs, fsActivityMs);
               updateLocalUserBalance(foundUid, balance, 0, true);
@@ -9652,21 +10685,39 @@ async function handleBigBangUserData(req: any, res: any) {
     }
 
     const apiKey = getBigBangApiKey();
+    if (!apiKey) {
+      return res.status(500).json({ error: "BigBang API key not configured" });
+    }
     const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, username);
     if (!hdrCheck.ok) {
-      if (isSandboxKey(apiKey)) {
-        console.warn("[BigBang Sandbox] Bypassing header signature check in user_data:", hdrCheck.error);
-      } else {
-        recordNexusCallbackLog({
-          path: req.path,
-          provider: "bigbang",
-          method: "user_data",
-          username,
-          authMatched: false,
-          error: hdrCheck.error
-        });
-        return res.status(401).json({ error: hdrCheck.error || "bad signature" });
-      }
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "user_data",
+        username,
+        authMatched: false,
+        error: hdrCheck.error
+      });
+      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
+    }
+    const hasHeaderSig = Boolean(req.headers["x-signature"] && req.headers["x-timestamp"] && req.headers["x-nonce"]);
+    const providedApiKeyHeader = String(req.headers["x-api-key"] || "").trim();
+    const querySig = String(req.query?.signature || "").trim();
+    const expectedQuerySig = crypto.createHmac("sha256", apiKey).update(username).digest("hex");
+    const hasValidAuth =
+      hasHeaderSig ||
+      Boolean(providedApiKeyHeader && timingSafeHexEqual(providedApiKeyHeader, apiKey)) ||
+      Boolean(querySig && timingSafeHexEqual(expectedQuerySig, querySig));
+    if (!hasValidAuth) {
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "user_data",
+        username,
+        authMatched: false,
+        error: "missing signature"
+      });
+      return res.status(401).json({ error: "signature required" });
     }
 
     const bdtPerUsd = getBigBangBdtPerUsd();
@@ -9675,26 +10726,16 @@ async function handleBigBangUserData(req: any, res: any) {
     let existingWallet = bigbangSandboxWallets.get(username) || bigbangSandboxWallets.get(lookupName);
 
     if (!user.found && !existingWallet) {
-      if (isSandboxKey(apiKey)) {
-        existingWallet = {
-          usdBalance: 100.00,
-          lastSeededBdt: 100.00 * bdtPerUsd,
-          updatedAt: new Date().toISOString()
-        };
-        bigbangSandboxWallets.set(username, existingWallet);
-        saveBigBangSandboxWallets();
-      } else {
-        recordNexusCallbackLog({
-          path: req.path,
-          provider: "bigbang",
-          method: "user_data",
-          username,
-          authMatched: true,
-          status: 404,
-          error: "unknown user"
-        });
-        return res.status(404).json({ error: "unknown user" });
-      }
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "user_data",
+        username,
+        authMatched: true,
+        status: 404,
+        error: "unknown user"
+      });
+      return res.status(404).json({ error: "unknown user" });
     }
 
     const usdBal = existingWallet && !user.found
@@ -9732,7 +10773,7 @@ async function handleBigBangBalanceChange(req: any, res: any) {
     const p = req.body || {};
     const apiKey = getBigBangApiKey();
 
-    if (!isSandboxKey(apiKey)) {
+    if (!apiKey || !isSandboxKey(apiKey)) {
       return res.status(403).json({ error: "live mode is disabled; sandbox only" });
     }
 
@@ -9749,8 +10790,8 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
     const rawBodyStr = req.rawBody ? Buffer.from(req.rawBody).toString("utf8") : JSON.stringify(p);
     const xBodySig = String(req.headers["x-body-signature"] || "").trim();
-    if (xBodySig && req.rawBody) {
-      const expectedRawSig = crypto.createHmac("sha256", apiKey).update(req.rawBody).digest("hex");
+    if (xBodySig) {
+      const expectedRawSig = crypto.createHmac("sha256", apiKey).update(req.rawBody || rawBodyStr).digest("hex");
       if (!timingSafeHexEqual(expectedRawSig, xBodySig)) {
         return res.status(401).json({ error: "bad body signature" });
       }
@@ -9758,39 +10799,31 @@ async function handleBigBangBalanceChange(req: any, res: any) {
 
     const hdrCheck = verifyOptionalBigBangHeaders(req, apiKey, rawBodyStr);
     if (!hdrCheck.ok) {
-      if (isSandboxKey(apiKey)) {
-        console.warn("[BigBang Sandbox] Bypassing header signature check in balance_change:", hdrCheck.error);
-      } else {
-        return res.status(401).json({ error: hdrCheck.error || "bad signature" });
-      }
+      return res.status(401).json({ error: hdrCheck.error || "bad signature" });
     }
 
     // Per BigBang docs §3.3: HMAC_SHA256(username + String(amount) + game + game_category + transaction_id, API_KEY)
     const sigBase = String(p.username) + String(p.amount) + String(p.game ?? "") + String(p.game_category ?? "") + String(p.transaction_id);
     const expectedSig = crypto.createHmac("sha256", apiKey).update(sigBase).digest("hex");
     let sigOk = timingSafeHexEqual(expectedSig, providedSig);
-    if (!sigOk && xBodySig && req.rawBody) {
-      const expectedRaw = crypto.createHmac("sha256", apiKey).update(req.rawBody).digest("hex");
+    if (!sigOk && xBodySig) {
+      const expectedRaw = crypto.createHmac("sha256", apiKey).update(req.rawBody || rawBodyStr).digest("hex");
       if (timingSafeHexEqual(expectedRaw, xBodySig)) sigOk = true;
     }
     if (!sigOk && hdrCheck.ok && req.headers["x-signature"] && req.headers["x-timestamp"] && req.headers["x-nonce"]) {
       sigOk = true;
     }
     if (!sigOk) {
-      if (isSandboxKey(apiKey)) {
-        console.warn("[BigBang Sandbox] Bypassing strict signature check in balance_change callback:", { username, transactionId });
-      } else {
-        recordNexusCallbackLog({
-          path: req.path,
-          provider: "bigbang",
-          method: "balance_change",
-          username,
-          transactionId,
-          authMatched: false,
-          error: "bad signature"
-        });
-        return res.status(401).json({ error: "bad signature" });
-      }
+      recordNexusCallbackLog({
+        path: req.path,
+        provider: "bigbang",
+        method: "balance_change",
+        username,
+        transactionId,
+        authMatched: false,
+        error: "bad signature"
+      });
+      return res.status(401).json({ error: "bad signature" });
     }
 
     // Strictly enforce Sandbox Mode — do not process real-money live callbacks
@@ -9854,20 +10887,10 @@ async function handleBigBangBalanceChange(req: any, res: any) {
       const walletKey = bigbangSandboxWallets.has(username) ? username : lookupName;
 
       if (!user.found && !wallet) {
-        if (isSandboxKey(apiKey)) {
-          wallet = {
-            usdBalance: 100.00,
-            lastSeededBdt: 100.00 * bdtPerUsd,
-            updatedAt: new Date().toISOString()
-          };
-          bigbangSandboxWallets.set(walletKey, wallet);
-          saveBigBangSandboxWallets();
-        } else {
-          return {
-            statusCode: 404,
-            body: { error: "unknown user" }
-          };
-        }
+        return {
+          statusCode: 404,
+          body: { error: "unknown user" }
+        };
       }
 
       const currentUsd = wallet && !user.found
@@ -9925,20 +10948,16 @@ async function handleBigBangBalanceChange(req: any, res: any) {
           if (tracker) tracker.balance = nextBdt.toFixed(2);
         }
         if (targetUid && !isGenericUid(targetUid)) {
-          safeFirestoreSet("users", targetUid, {
-            balance: nextBdt.toFixed(2),
-            lastGameActivity: nowIso
-          }).catch(() => {});
-          firestoreRestPatch("users", targetUid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, DEFAULT_FS_DB_ID).catch(() => {});
-          firestoreRestPatch("users", targetUid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, CUSTOM_FS_DB_ID).catch(() => {});
+          const bbPatch = { balance: nextBdt.toFixed(2), userBalance: nextBdt.toFixed(2), mainBalance: nextBdt.toFixed(2), balanceUpdatedAt: nowIso, lastGameActivity: nowIso };
+          safeFirestoreSet("users", targetUid, bbPatch).catch(() => {});
+          firestoreRestPatch("users", targetUid, bbPatch, DEFAULT_FS_DB_ID).catch(() => {});
+          firestoreRestPatch("users", targetUid, bbPatch, CUSTOM_FS_DB_ID).catch(() => {});
         }
         if (user.uid && user.uid !== targetUid && !isGenericUid(user.uid)) {
-          safeFirestoreSet("users", user.uid, {
-            balance: nextBdt.toFixed(2),
-            lastGameActivity: nowIso
-          }).catch(() => {});
-          firestoreRestPatch("users", user.uid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, DEFAULT_FS_DB_ID).catch(() => {});
-          firestoreRestPatch("users", user.uid, { balance: nextBdt.toFixed(2), lastGameActivity: nowIso }, CUSTOM_FS_DB_ID).catch(() => {});
+          const bbPatch2 = { balance: nextBdt.toFixed(2), userBalance: nextBdt.toFixed(2), mainBalance: nextBdt.toFixed(2), balanceUpdatedAt: nowIso, lastGameActivity: nowIso };
+          safeFirestoreSet("users", user.uid, bbPatch2).catch(() => {});
+          firestoreRestPatch("users", user.uid, bbPatch2, DEFAULT_FS_DB_ID).catch(() => {});
+          firestoreRestPatch("users", user.uid, bbPatch2, CUSTOM_FS_DB_ID).catch(() => {});
         }
       }
 
@@ -10242,11 +11261,12 @@ app.post(["/api/bigbang/webhook", "/api/nexus/webhook", "/api/webhook"], async (
     const providedSig = String(req.headers["x-webhook-signature"] || req.headers["x-signature"] || "").trim().toLowerCase();
     const webhookSecret = String(process.env.BIGBANG_WEBHOOK_SECRET || getBigBangApiKey()).trim();
 
-    if (webhookSecret && providedSig) {
-      const expectedSig = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
-      if (!timingSafeHexEqual(expectedSig, providedSig)) {
-        return res.status(401).json({ error: "bad signature" });
-      }
+    if (!webhookSecret || !providedSig) {
+      return res.status(401).json({ error: "signature required" });
+    }
+    const expectedSig = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
+    if (!timingSafeHexEqual(expectedSig, providedSig)) {
+      return res.status(401).json({ error: "bad signature" });
     }
     const payload = req.body || {};
     const eventType = String(payload.event || payload.type || "webhook.event").trim();
@@ -10359,6 +11379,72 @@ async function startServer() {
       }
     }
   };
+  // Security guard BEFORE express.static and vite.middlewares:
+  // Block path traversal, dotfiles, backend/config source files, and all /data/* except nexusggr_catalog.json
+  app.use((req: any, res: any, next: any) => {
+    const rawUrl = String(req.originalUrl || req.url || "");
+    let decodedPath = String(req.path || "");
+    try { decodedPath = decodeURIComponent(decodedPath); } catch {}
+    const lowerUrl = (rawUrl + " " + decodedPath).toLowerCase();
+
+    if (
+      decodedPath.includes("..") ||
+      rawUrl.includes("..") ||
+      rawUrl.toLowerCase().includes("%2e%2e") ||
+      /\/\.[^/]/.test(decodedPath)
+    ) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+
+    if (
+      /^\/(server|sms_verifier|gopay_gateway|build|firebase|firestore|package|tsconfig|vite\.config)/i.test(decodedPath) ||
+      /\.(ts|tsx|cjs|rules|env|log|sqlite|db|pem|key)(\?.*)?$/i.test(decodedPath) && !decodedPath.startsWith("/src/") && !decodedPath.startsWith("/node_modules/") && !decodedPath.startsWith("/@")
+    ) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+
+    if (decodedPath.startsWith("/data/")) {
+      const cleanName = path.basename(decodedPath);
+      if (cleanName !== "nexusggr_catalog.json" || decodedPath !== "/data/nexusggr_catalog.json") {
+        return res.status(403).json({ success: false, error: "Forbidden" });
+      }
+    }
+
+    if (
+      lowerUrl.includes("local_users_store") ||
+      lowerUrl.includes("transactions_store") ||
+      lowerUrl.includes("withdrawals_store") ||
+      lowerUrl.includes("affiliate_store") ||
+      lowerUrl.includes("bank_accounts_store") ||
+      lowerUrl.includes("sms_store") ||
+      lowerUrl.includes("firebase-applet-config")
+    ) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+
+    next();
+  });
+
+  // Explicit static route for /data/:filename (restrict strictly to public game catalog)
+  app.get('/data/:filename', (req, res, next) => {
+    const filename = path.basename(String(req.params.filename || ""));
+    if (filename !== "nexusggr_catalog.json") {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    const candidates = [
+      path.join(process.cwd(), 'data', filename),
+      path.join(publicPath, 'data', filename),
+      path.join(distPath, 'data', filename)
+    ];
+    const found = candidates.find(p => fs.existsSync(p));
+    if (found) {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.sendFile(found);
+    }
+    next();
+  });
+
   if (fs.existsSync(publicPath)) {
     app.use(express.static(publicPath, staticOptions));
   }
@@ -10383,9 +11469,17 @@ async function startServer() {
 
   // Fallback route for static assets
   app.get('/assets/:filename', async (req, res, next) => {
-    const filename = req.params.filename;
-    const fileInDist = path.join(distPath, 'assets', filename);
-    const fileInBackup = path.join(distBackupPath, 'assets', filename);
+    const filename = String(req.params.filename || "");
+    if (!isValidSafeAssetFilename(filename)) {
+      return res.status(400).end();
+    }
+    const safeAssetsRoot = path.resolve(distPath, 'assets');
+    const safeBackupRoot = path.resolve(distBackupPath, 'assets');
+    const fileInDist = path.resolve(safeAssetsRoot, filename);
+    const fileInBackup = path.resolve(safeBackupRoot, filename);
+    if (!fileInDist.startsWith(safeAssetsRoot + path.sep) || !fileInBackup.startsWith(safeBackupRoot + path.sep)) {
+      return res.status(403).end();
+    }
 
     res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=604800, immutable");
 
@@ -10398,11 +11492,11 @@ async function startServer() {
 
     // Proxy fallback to sn777.site if asset isn't local
     try {
-      const remoteRes = await fetch(`https://sn777.site/assets/${filename}`);
+      const remoteRes = await fetch(`https://sn777.site/assets/${encodeURIComponent(filename)}`);
       if (remoteRes.ok) {
         const buf = Buffer.from(await remoteRes.arrayBuffer());
         try {
-          fs.mkdirSync(path.join(distPath, 'assets'), { recursive: true });
+          fs.mkdirSync(safeAssetsRoot, { recursive: true });
           fs.writeFileSync(fileInDist, buf);
         } catch (e) {}
         res.setHeader('Content-Type', remoteRes.headers.get('content-type') || 'application/javascript');
@@ -10410,23 +11504,6 @@ async function startServer() {
       }
     } catch (e) {}
     
-    next();
-  });
-
-  // Explicit static route for /data/:filename
-  app.get('/data/:filename', (req, res, next) => {
-    const filename = path.basename(req.params.filename);
-    const candidates = [
-      path.join(process.cwd(), 'data', filename),
-      path.join(publicPath, 'data', filename),
-      path.join(distPath, 'data', filename)
-    ];
-    const found = candidates.find(p => fs.existsSync(p));
-    if (found) {
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=60");
-      return res.sendFile(found);
-    }
     next();
   });
 
@@ -10446,7 +11523,7 @@ async function startServer() {
     res.sendFile(indexPath);
   });
 
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`Server running on http://${HOST}:${PORT}`);
     setTimeout(() => {
       try {
@@ -10462,6 +11539,10 @@ async function startServer() {
       flushFirestoreSyncQueue().catch(() => {});
     }, 6000);
   });
+  // High-concurrency HTTP keep-alive tuning for reverse proxies / cloud load balancers
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.maxRequestsPerSocket = 0;
 
 
 }
