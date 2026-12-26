@@ -8818,7 +8818,8 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
   const isNagad = mLower.includes("nagad");
   const isRocket = mLower.includes("rocket");
   const BKASH_NUMBERS = ["01891931966", "01996306610"];
-  walletNum = walletNum || (isNagad ? "01996306610" : isRocket ? "01891931966" : BKASH_NUMBERS[Math.floor(Math.random() * BKASH_NUMBERS.length)]);
+  const NAGAD_NUMBERS = ["01996306610", "01991425601"];
+  walletNum = walletNum || (isNagad ? NAGAD_NUMBERS[Math.floor(Math.random() * NAGAD_NUMBERS.length)] : isRocket ? "01891931966" : BKASH_NUMBERS[Math.floor(Math.random() * BKASH_NUMBERS.length)]);
   const brandName = isNagad ? "নগদ (Nagad)" : isRocket ? "রকেট (Rocket)" : "বিকাশ (bKash)";
   const brandGradient = isNagad
     ? "linear-gradient(135deg, #eb1c24 0%, #c8141b 100%)"
@@ -8959,16 +8960,17 @@ function renderCashierHtml(order_no: string, amount: number, method: string, uid
         markCopied();
       }
     }
-    ${!isNagad && !isRocket ? `(function() {
-      var list = ["01891931966", "01996306610"];
+    ${!isRocket ? `(function() {
+      var list = ${isNagad ? '["01996306610", "01991425601"]' : '["01891931966", "01996306610"]'};
+      var storageKey = ${isNagad ? '"sn777_last_wallet_nagad"' : '"sn777_last_wallet_bkash"'};
       var el = document.getElementById("walletNum");
       if (!el) return;
       try {
-        var last = localStorage.getItem("sn777_last_wallet_bkash") || "";
+        var last = localStorage.getItem(storageKey) || "";
         var pool = list.filter(function(n) { return n !== last; });
         var next = pool.length ? pool[Math.floor(Math.random() * pool.length)] : list[0];
         el.innerText = next;
-        localStorage.setItem("sn777_last_wallet_bkash", next);
+        localStorage.setItem(storageKey, next);
       } catch (e) {}
     })();` : ""}
   </script>

@@ -1,10 +1,10 @@
-const CACHE_NAME = "sn777-v197-stable-balance";
+const CACHE_NAME = "sn777-v198-nagad-autopay";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
   "/assets/index-C0XgLZC6-v3.css?v=1796999000012",
-  "/assets/index-sn777-v13-nagad.js?v=1796999000017",
+  "/assets/index-sn777-v13-nagad.js?v=1796999000018",
   "/assets/banners/b0.webp",
   "/assets/images/sn777_site_logo.webp",
   "/assets/images/sn777_site_logo_192.png?v=20261205",
